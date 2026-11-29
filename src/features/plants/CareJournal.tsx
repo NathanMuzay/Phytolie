@@ -55,7 +55,7 @@ export function CareJournal({ plant, disabled, onSave }: { plant: Plant; disable
         {field('Prochain contrôle de rempotage (AAAA-MM-JJ)', nextCheck, setNextCheck, false, 10)}<Text style={styles.small}>La date proposée dans un an est un rappel modifiable pour observer la motte.</Text>
       </>}
       {field('Note du soin (facultatif)', note, setNote)}
-      <View style={styles.row}><ActionButton title={saving ? 'Enregistrement…' : 'Enregistrer le soin'} disabled={locked} onPress={submit} /><ActionButton title="Abandonner la saisie" secondary disabled={locked} onPress={() => { setMode(null); setError(''); }} /></View>
+      <View style={styles.row}><ActionButton pending={saving} title={saving ? 'Enregistrement…' : 'Enregistrer le soin'} disabled={locked} onPress={submit} /><ActionButton title="Abandonner la saisie" secondary disabled={locked} onPress={() => { setMode(null); setError(''); }} /></View>
     </View>}
     {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
     <ActionButton title={`${historyOpen ? 'Masquer' : 'Afficher'} l’historique des soins (${events.length})`} secondary onPress={() => setHistoryOpen(previous => !previous)} />
@@ -68,4 +68,4 @@ export function CareJournal({ plant, disabled, onSave }: { plant: Plant; disable
     </View>)}</>}
   </View>;
 }
-const baseStyles = StyleSheet.create({ panel: { gap: 16 }, title: { fontSize: 22, color: palette.ink, fontWeight: '600' }, row: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 }, form: { backgroundColor: palette.paper, borderRadius: 14, padding: 16, gap: 16 }, field: { gap: 8 }, label: { color: palette.ink, fontSize: 14, fontWeight: '600', lineHeight: 22 }, body: { color: palette.muted, fontSize: 14, lineHeight: 22 }, small: { color: palette.muted, fontSize: 12, lineHeight: 19 }, input: { borderWidth: 1, borderColor: palette.line, borderRadius: 10, padding: 14, color: palette.ink, backgroundColor: palette.surface, fontSize: 16, minHeight: 48 }, entry: { borderTopWidth: 1, borderColor: palette.line, paddingVertical: 16, gap: 10 }, error: { color: '#A33827', fontSize: 14, lineHeight: 22 } });
+const baseStyles = StyleSheet.create({ panel: { gap: 16 }, title: { fontSize: 22, color: palette.ink, fontWeight: '600' }, row: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 }, form: { backgroundColor: palette.paper, borderRadius: 14, padding: 16, gap: 16 }, field: { gap: 8 }, label: { color: palette.ink, fontSize: 14, fontWeight: '600', lineHeight: 22 }, body: { color: palette.muted, fontSize: 14, lineHeight: 22 }, small: { color: palette.muted, fontSize: 12, lineHeight: 19 }, input: { borderWidth: 1, borderColor: palette.line, borderRadius: 10, padding: 14, color: palette.ink, backgroundColor: palette.surface, fontSize: 16, minHeight: 48 }, entry: { borderTopWidth: 1, borderColor: palette.line, paddingVertical: 16, gap: 10 }, error: { color: palette.danger, fontSize: 14, lineHeight: 22 } });

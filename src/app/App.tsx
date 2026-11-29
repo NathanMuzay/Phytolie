@@ -13,6 +13,7 @@ import { CaretakerScreen } from '../features/caretakers/CaretakerScreen';
 import { usePage } from './usePage';
 import { AppHeader, AppBottomNav } from './AppHeader';
 import { CollectionScreen } from '../features/plants/CollectionScreen';
+import { ActionFeedback } from '../shared/ui/ActionFeedback';
 import { ActionButton as Button } from '../shared/ui/ActionButton';
 import { type Page } from './navigation';
 import { PlantVisual } from '../features/plants/PlantVisual';
@@ -28,7 +29,7 @@ import { validSubstrate, type SubstrateSelection } from '../features/plants/subs
 import { recordSubstrateChange, setArchived } from '../features/plants/careRecords';
 import { PlantDetailScreen } from '../features/plants/PlantDetailScreen';
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, RefreshControl, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { AppState, KeyboardAvoidingView, Linking, Modal, Platform, RefreshControl, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import { File, Paths } from 'expo-file-system';
@@ -50,16 +51,17 @@ const initialForm = { name: '', species: '', room: 'Salon', interval: '7', heigh
 type Form = typeof initialForm;
 type FormField = Exclude<keyof Form, 'botanicalImage'>;
 
-function PagePanel({ visible, children, onRequestClose, animationType }: React.ComponentProps<typeof Modal>) {
+function PagePanel({ visible, children, onRequestClose, animationType, dialog }: React.ComponentProps<typeof Modal> & { dialog?: boolean }) {
   const { settings } = useAccessibility();
   if (Platform.OS !== 'web') return <Modal visible={visible} onRequestClose={onRequestClose} animationType={settings.reduceMotion ? 'none' : animationType}><SafeAreaProvider>{children}</SafeAreaProvider></Modal>;
+  if (dialog) return <Modal visible={visible} transparent animationType="none" onRequestClose={onRequestClose}><View style={baseStyles.dialogBackdrop}><View accessibilityViewIsModal aria-label="Fiche de plante" style={baseStyles.dialog}>{children}</View></View></Modal>;
   return visible ? <View style={{ flex: 1 }}>{children}</View> : null;
 }
 
-function Field({ label, value, onChange, numeric = false, placeholder = '' }: { label: string; value: string; onChange: (v: string) => void; numeric?: boolean; placeholder?: string }) {
+function Field({ label, value, onChange, numeric = false, placeholder = '', error, disabled = false }: { error?: string; disabled?: boolean; label: string; value: string; onChange: (v: string) => void; numeric?: boolean; placeholder?: string }) {
   const palette = useThemePalette();
   const styles = useReadableStyles(baseStyles);
-  return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} value={value} onChangeText={onChange} keyboardType={numeric ? 'numeric' : 'default'} placeholder={placeholder} placeholderTextColor={palette.muted} style={styles.input} maxLength={numeric ? 7 : 100} /></View>;
+  return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} aria-invalid={!!error} editable={!disabled} value={value} onChangeText={onChange} keyboardType={numeric ? 'numeric' : 'default'} placeholder={placeholder} placeholderTextColor={palette.muted} style={[styles.input, !!error && styles.invalidInput]} maxLength={numeric ? 7 : 100} />{!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}</View>;
 }
 
 export default function App() {
@@ -144,18 +146,23 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
   const [suggestions, setSuggestions] = useState<PlantIdentification[]>([]);
   const [scanStatus, setScanStatus] = useState('');
   const lock = useRef(false);
-  const tab = page;
   const missingPlant = ready && (page.startsWith('edit/') || page.startsWith('plant/')) && !garden.plants.some(p => p.id === page.slice(page.indexOf('/') + 1));
   const modal = ready && !loadFailed && !missingPlant && (page === 'new' || page.startsWith('edit/'));
+  const tab = modal ? 'garden' : page;
   const setModal = (visible: boolean) => navigate(visible ? 'new' : 'garden');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [position, setPosition] = useState<PlantPosition | undefined>();
   const [form, setForm] = useState<Form>(initialForm);
-  const [error, setError] = useState('');
+  const [error, setFormError] = useState('');
+  const [invalidField, setInvalidField] = useState<'species' | 'width' | 'lastWatered' | 'repotDate'>();
+  function setError(message: string, field?: typeof invalidField) { setFormError(message); setInvalidField(field); }
   const [formStep, setFormStep] = useState(0);
   const formScroll = useRef<ScrollViewInstance>(null);
   useEffect(() => { formScroll.current?.scrollTo({ y: 0, animated: false }); }, [formStep]);
-  const [notice, setNotice] = useState('');
+  const [notice, setFeedback] = useState<{ message: string; tone: 'info' | 'success' | 'error' }>({ message: '', tone: 'info' });
+  const setNotice = (message: string, tone: typeof notice.tone = 'info') => setFeedback({ message, tone });
+  const [carePending, setCarePending] = useState<{ id: string; kind: 'water' | 'moist' | 'dry' }>();
+  const careLock = useRef(false);
   const selected = page.startsWith('plant/') ? page.slice(6) : null;
   const setSelected = (id: string | null) => navigate(id ? `plant/${id}` : 'garden');
   const [, refresh] = useState(0);
@@ -274,7 +281,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
 
   async function save(next: Garden): Promise<boolean> {
     if (lock.current || loading.current || loadFailed || leaving.current) return false;
-    lock.current = true; setBusy(true);
+    lock.current = true; setBusy(true); setNotice(''); setError('');
     try {
       if (account) {
         const portable: Garden = { ...next, plants: await Promise.all(next.plants.map(async plant => {
@@ -287,7 +294,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
         next = portable;
       }
       setGarden(next); schedule(next); return true;
-    } catch (error) { const message = error instanceof Error ? error.message : 'Enregistrement impossible. Réessayez : la modification n’a pas été sauvegardée.'; setNotice(message); setError(message); return false; }
+    } catch (error) { const message = error instanceof Error ? error.message : 'Enregistrement impossible. Réessayez : la modification n’a pas été sauvegardée.'; setNotice(message, 'error'); setError(message); return false; }
     finally { lock.current = false; setBusy(false); }
   }
   async function choosePhoto(camera: boolean) {
@@ -341,6 +348,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
     setScanStatus('Saisissez l’espèce dans le champ « Espèce ». La photo et le surnom sont conservés.');
   }
   function updateForm(key: FormField, value: string) {
+    if (key === invalidField) setError('');
     if (['height', 'width', 'pot'].includes(key)) setMeasurement(undefined);
     setForm(previous => {
       const next = { ...previous, [key]: value };
@@ -355,15 +363,15 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
   }
   function moveForm(step: number) {
     if (step > formStep) {
-      if (formStep === 0 && !hasPlantSpecies(form.species)) { setError('Renseignez l’espèce de votre plante pour continuer.'); return; }
+      if (formStep === 0 && !hasPlantSpecies(form.species)) { setError('Renseignez l’espèce de votre plante pour continuer.', 'species'); return; }
       if (formStep === 1) {
         if (substrateDetails && !validSubstrate(substrateDetails)) { setError('Renseignez le nom et la composition du substrat réellement utilisé.'); return; }
         const interval = Number(form.interval), height = Number(form.height), pot = Number(form.pot), temperature = Number(form.temperature), amount = Number(form.waterAmount);
         if (!Number.isInteger(interval) || interval < 1 || interval > 90 || !Number.isFinite(height) || height <= 0 || !Number.isFinite(pot) || pot <= 0 || pot > 100 || !Number.isFinite(irrigation.depth) || irrigation.depth <= 0 || irrigation.depth > 100 || !form.temperature.trim() || !Number.isFinite(temperature) || temperature < -10 || temperature > 50 || !Number.isFinite(amount) || amount < 0 || amount > 5000) { setError('Vérifiez les dimensions, la température et les réglages d’arrosage avant de continuer.'); return; }
-        if (form.width.trim() && (!Number.isFinite(Number(form.width)) || Number(form.width) < 1 || Number(form.width) > 1000)) { setError('Largeur de la plante : entre 1 et 1 000 cm.'); return; }
+        if (form.width.trim() && (!Number.isFinite(Number(form.width)) || Number(form.width) < 1 || Number(form.width) > 1000)) { setError('Indiquez une largeur entre 1 et 1 000 cm.', 'width'); return; }
         if (!editingId && lastWateredInput) {
           const date = new Date(`${lastWateredInput}T00:00:00`);
-          if (!/^\d{4}-\d{2}-\d{2}$/.test(lastWateredInput) || !Number.isFinite(+date) || +date > Date.now() || `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` !== lastWateredInput) { setError('Dernier arrosage : indiquez une date passée valide au format AAAA-MM-JJ.'); return; }
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(lastWateredInput) || !Number.isFinite(+date) || +date > Date.now() || `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` !== lastWateredInput) { setError('Indiquez une date passée valide au format AAAA-MM-JJ.', 'lastWatered'); return; }
         }
       }
     }
@@ -381,13 +389,13 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
     if (!Number.isInteger(interval) || interval < 1 || interval > 90 || !Number.isFinite(height) || height <= 0 || !Number.isFinite(pot) || pot <= 0 || !form.temperature.trim() || !Number.isFinite(temperature) || temperature < -10 || temperature > 50 || !Number.isFinite(waterAmount) || waterAmount < 0 || waterAmount > 5000) { setError('Vérifiez les valeurs : fréquence de 1 à 90 jours, dimensions positives, température de −10 à 50 °C et quantité de 0 à 5 000 ml.'); return; }
     if (form.width.trim() && (!Number.isFinite(Number(form.width)) || Number(form.width) < 1 || Number(form.width) > 1000)) { setError('Largeur de la plante : entre 1 et 1 000 cm.'); return; }
     const repot = form.repotDate ? new Date(`${form.repotDate}T12:00:00`) : new Date(new Date().setFullYear(new Date().getFullYear() + 1));
-    if (form.repotDate && (!/^\d{4}-\d{2}-\d{2}$/.test(form.repotDate) || !Number.isFinite(+repot) || repot.toISOString().slice(0, 10) !== form.repotDate)) { setError('La date doit être valide, au format AAAA-MM-JJ.'); return; }
+    if (form.repotDate && (!/^\d{4}-\d{2}-\d{2}$/.test(form.repotDate) || !Number.isFinite(+repot) || repot.toISOString().slice(0, 10) !== form.repotDate)) { setError('Indiquez une date valide au format AAAA-MM-JJ.', 'repotDate'); return; }
     let plant: Plant = { ...existing, ...form, substrateDetails, position, lightReading, width: form.width.trim() ? Number(form.width) : undefined, measurement, irrigation, id: existing?.id ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`, name: form.name.trim(), species: form.species.trim(), room: form.room.trim() || 'Appartement', interval, height, pot, temperature, waterAmount, identificationConfidence: form.identificationConfidence ? Number(form.identificationConfidence) : undefined, lastWatered: existing?.lastWatered ?? initialWatered?.toISOString() ?? null, createdAt: existing?.createdAt ?? new Date().toISOString(), repotDate: repot.toISOString(), history: existing?.history ?? (initialWatered ? [initialWatered.toISOString()] : []) };
     try {
       if (substrateDetails && !validSubstrate(substrateDetails)) throw new Error('Renseignez le nom et la composition du substrat.');
       if (existing) plant = recordSubstrateChange(existing, plant);
     } catch (error) { setError(error instanceof Error ? error.message : 'Substrat invalide.'); return; }
-    if (await save({ ...garden, plants: existing ? garden.plants.map(p => p.id === existing.id ? plant : p) : [...garden.plants, plant] })) { setModal(false); setEditingId(null); setForm(initialForm); setNotice(existing ? 'Fiche modifiée. Historique des arrosages conservé.' : initialWatered ? 'Plante ajoutée avec son dernier arrosage connu.' : 'Plante ajoutée. Aucun arrosage n’est enregistré pour le moment.'); }
+    if (await save({ ...garden, plants: existing ? garden.plants.map(p => p.id === existing.id ? plant : p) : [...garden.plants, plant] })) { setModal(false); setNotice(existing ? 'Fiche modifiée. Historique des arrosages conservé.' : initialWatered ? 'Plante ajoutée avec son dernier arrosage connu.' : 'Plante ajoutée. Aucun arrosage n’est enregistré pour le moment.', 'success'); }
   }
   const sortedPlants = sortPlantsByUrgency(withWeather(garden.plants.filter(p => !p.archivedAt)));
   const due = sortedPlants.filter(p => daysUntil(dueDate(p)) <= 0);
@@ -418,15 +426,27 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
       if (plant) openEdit(plant, false);
     }
   }, [page, ready]);
-  async function watered(p: Plant) {
-    try { if (await save({ ...garden, plants: garden.plants.map(item => item.id === p.id ? waterPlant(item) : item) })) setNotice(`Arrosage de ${plantDisplayName(p)} enregistré.`); }
-    catch (error) { setNotice(error instanceof Error ? error.message : 'Arrosage impossible.'); }
-  }
-
-  async function observeMoisture(plant: Plant, moisture: 'dry' | 'moist') {
-    const checkedAt = new Date().toISOString();
-    if (await save({ ...garden, plants: garden.plants.map(p => p.id === plant.id ? { ...p, irrigation: { ...(p.irrigation || { ...defaultIrrigation, automatic: false }), moisture, checkedAt } } : p) })) {
-      setNotice(moisture === 'moist' ? 'Terreau humide : vérification reportée à demain, sans ajouter d’arrosage.' : 'Terreau sec noté. Consultez la dose et vérifiez le drainage.');
+  async function recordCare(plant: Plant, kind: 'water' | 'moist' | 'dry') {
+    if (disabled || careLock.current) return;
+    careLock.current = true;
+    setCarePending({ id: plant.id, kind });
+    try {
+      const checkedAt = new Date().toISOString();
+      const plants = garden.plants.map(p => {
+        if (p.id !== plant.id) return p;
+        if (kind === 'water') return waterPlant(p);
+        return { ...p, irrigation: { ...(p.irrigation || { ...defaultIrrigation, automatic: false }), moisture: kind, checkedAt } };
+      });
+      if (await save({ ...garden, plants })) {
+        setNotice(kind === 'water' ? `Arrosage de ${plantDisplayName(plant)} enregistré.` : kind === 'moist'
+          ? 'Terreau humide noté. Prochaine vérification demain.'
+          : 'Terreau sec noté. Consultez la dose et vérifiez le drainage.', 'success');
+      }
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Enregistrement du soin impossible. Réessayez.', 'error');
+    } finally {
+      careLock.current = false;
+      setCarePending(undefined);
     }
   }
   const formTemperature = irrigation.location === 'outdoor' ? outdoorTemperature(weather, garden.city) ?? Number(form.temperature) : Number(form.temperature);
@@ -434,16 +454,16 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
     interval: Number(form.interval), waterAmount: Number(form.waterAmount), irrigation,
     lastWatered: editingId ? garden.plants.find(p => p.id === editingId)?.lastWatered ?? null : lastWateredInput && /^\d{4}-\d{2}-\d{2}$/.test(lastWateredInput) ? `${lastWateredInput}T00:00:00` : null,
     createdAt: garden.plants.find(p => p.id === editingId)?.createdAt ?? new Date().toISOString() });
-  const noticeMessage = !!notice && <View style={[styles.notice, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}><Text accessibilityLiveRegion="polite" style={[styles.body, { flex: 1 }]}>{notice}</Text><Pressable onPress={() => setNotice('')} accessibilityRole="button" accessibilityLabel="Fermer le message" style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Text style={styles.body}>×</Text></Pressable></View>;
+  const noticeMessage = <ActionFeedback {...notice} onDismiss={() => setNotice('')} />;
   return <SafeAreaView style={styles.safe}><StatusBar barStyle="dark-content" /><View style={styles.shell}>
     <AppHeader page={page} navigate={navigate} dueCount={due.length} wide={wide && appearance.textScale < 1.5} />
-    <ScrollView key={page} contentContainerStyle={[styles.content, { maxWidth: contentLimit }, !wide && styles.mobileContent]} style={Platform.OS === 'web' && (modal || current) ? { display: 'none' } : undefined}
+    {!modal && !current && noticeMessage}
+    <ScrollView key={tab} contentContainerStyle={[styles.content, { maxWidth: contentLimit }, !wide && styles.mobileContent]} style={Platform.OS === 'web' && current ? { display: 'none' } : undefined}
       refreshControl={Platform.OS !== 'web' && tab === 'garden' ? <RefreshControl refreshing={refreshing} enabled={!busy && !scanning && !measuring} onRefresh={() => void loadGarden(true)} tintColor={palette.forest} colors={[palette.forest]} /> : undefined}>
-      {noticeMessage}
       {missingPlant && <Text accessibilityRole="alert" style={styles.body}>Cette plante n’existe plus dans votre collection.</Text>}
       {!ready ? <Text style={styles.body}>Ouverture de votre jardin…</Text> : loadFailed && tab === 'garden' ? <View style={styles.task}><Text style={styles.sectionTitle}>Collection indisponible</Text><Text style={styles.body}>Vérifiez votre connexion au serveur, puis réessayez.</Text><Button title="Réessayer" onPress={() => void loadGarden()} /></View> : <>
       {tab === 'garden' && <CollectionScreen plants={withWeather(garden.plants)} disabled={disabled} onAdd={openAdd} onOpen={plant => { setSelected(plant.id); }} onTasks={() => navigate('tasks')} />}
-      {tab === 'tasks' && <TasksScreen plants={sortedPlants} disabled={disabled} onWatered={plant => void watered(plant)} onObserve={(plant, moisture) => void observeMoisture(plant, moisture)} onOpenPlant={plant => { setSelected(plant.id); }} onAddPlant={garden.plants.length ? () => navigate('garden') : openAdd} />}
+      {tab === 'tasks' && <TasksScreen plants={sortedPlants} disabled={disabled} pendingCare={carePending} onWatered={plant => void recordCare(plant, 'water')} onObserve={(plant, moisture) => void recordCare(plant, moisture)} onOpenPlant={plant => { setSelected(plant.id); }} onAddPlant={() => openAdd()} />}
       {tab === 'home' && <HomeScreen home={garden.home} plants={garden.plants.filter(p => !p.archivedAt)} latitude={garden.city?.latitude} disabled={disabled} onSave={(home, positions, plants) => save(gardenWithHome({ ...garden, plants: [...plants, ...garden.plants.filter(p => p.archivedAt)] }, home, positions))} />}
       {tab === 'caretaker' && <CaretakerScreen session={account} plants={garden.plants.filter(p => !p.archivedAt)} onOpenInvitation={onOpenInvitation} contact={garden.caretaker} disabled={disabled} onSave={caretaker => save({ ...garden, caretaker })} />}
       {tab === 'preferences' && <PreferencesScreen account={{ email: account.user.email, session: account, disabled: busy || scanning || measuring, onDisconnect: () => void switchAccount(), onRevoked: () => { void (async () => { try { await scheduleQueue.current; await syncReminders([], false); } finally { onDisconnected(); } })().catch(() => {}); } }} />}
@@ -454,7 +474,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
         <View style={styles.row}><Button title="Ma maison ↗" secondary onPress={() => navigate('home')} /><Button title="Personne de confiance ↗" secondary onPress={() => navigate('caretaker')} /></View>
         {account && <View style={styles.task}><Text style={styles.sectionTitle}>Ma collection en ligne</Text><Text style={styles.body}>Collection sauvegardée sur le serveur, actualisée à chaque retour dans Mes plantes. Sur téléphone, tirez la liste vers le bas pour l’actualiser.</Text><Button title="Importer mes plantes locales" secondary disabled={disabled} onPress={() => void importLocalGarden()} /><Text style={styles.footnote}>Import des plantes absentes et de leurs photos. Si les plans diffèrent, replacez les plantes importées.</Text></View>}
         <View style={[styles.settingsGrid, { flexDirection: twoSettingsColumns ? 'row' : 'column' }]} >
-        <View style={[styles.task, twoSettingsColumns && styles.settingsPanel]}><View style={styles.section}><Text style={styles.sectionTitle}>Rappels à {garden.reminderTime ?? DEFAULT_REMINDER_TIME}</Text><Switch accessibilityLabel="Activer les rappels quotidiens" value={garden.reminders} disabled={disabled || Platform.OS === 'web'} trackColor={{ true: '#356148' }} onValueChange={async value => { try { if (value && !(await requestReminders())) { setNotice('Autorisez les notifications dans les paramètres Android.'); return; } await save({ ...garden, reminders: value }); } catch { setNotice('Impossible d’activer les notifications sur cet appareil.'); } }} /></View><Field label="Heure des rappels (HH:MM)" value={reminderTimeInput} onChange={value => { setReminderTimeInput(value); setReminderError(''); }} placeholder="09:00" /><Button title="Enregistrer l’heure" secondary disabled={disabled} onPress={() => void saveReminderTime()} />{!!reminderError && <Text accessibilityRole="alert" style={styles.error}>{reminderError}</Text>}{!!reminderStatus && <Text accessibilityLiveRegion="polite" style={styles.body}>{reminderStatus}</Text>}<Text style={styles.body}>{Platform.OS === 'web' ? 'Les notifications locales sont disponibles dans l’application Android.' : 'Rappel quotidien à l’échéance, jusqu’à confirmation. Programmation sur 30 jours renouvelée à l’ouverture. Après un changement de fuseau horaire, rouvrez l’application.'}</Text></View>
+        <View style={[styles.task, twoSettingsColumns && styles.settingsPanel]}><View style={styles.section}><Text style={styles.sectionTitle}>Rappels à {garden.reminderTime ?? DEFAULT_REMINDER_TIME}</Text><Switch accessibilityLabel="Activer les rappels quotidiens" value={garden.reminders} disabled={disabled || Platform.OS === 'web'} trackColor={{ true: palette.olive }} onValueChange={async value => { try { if (value && !(await requestReminders())) { setNotice('Autorisez les notifications dans les paramètres Android.'); return; } await save({ ...garden, reminders: value }); } catch { setNotice('Impossible d’activer les notifications sur cet appareil.'); } }} /></View><Field label="Heure des rappels (HH:MM)" value={reminderTimeInput} onChange={value => { setReminderTimeInput(value); setReminderError(''); }} placeholder="09:00" /><Button title="Enregistrer l’heure" secondary disabled={disabled} onPress={() => void saveReminderTime()} />{!!reminderError && <Text accessibilityRole="alert" style={styles.error}>{reminderError}</Text>}{!!reminderStatus && <Text accessibilityLiveRegion="polite" style={styles.body}>{reminderStatus}</Text>}<Text style={styles.body}>{Platform.OS === 'web' ? 'Les notifications locales sont disponibles dans l’application Android.' : 'Rappel quotidien à l’échéance, jusqu’à confirmation. Programmation sur 30 jours renouvelée à l’ouverture. Après un changement de fuseau horaire, rouvrez l’application.'}</Text></View>
         <View style={[styles.task, twoSettingsColumns && styles.settingsPanel]}>
           <Text style={styles.sectionTitle}>Météo extérieure</Text>
           <Field label="Rechercher une ville" value={cityQuery} onChange={setCityQuery} placeholder="Paris" />
@@ -474,28 +494,28 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
       </>}
     </ScrollView>
     {(!wide || appearance.textScale >= 1.5) && !modal && !current && <AppBottomNav page={page} navigate={navigate} dueCount={due.length} />}
-    <PagePanel visible={modal} animationType="slide" onRequestClose={() => { if (!scanning && !busy && !measuring) setModal(false); }}><SafeAreaView style={styles.safe}><KeyboardAvoidingView style={[styles.shell, { maxWidth: 720 }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView ref={formScroll} contentContainerStyle={[styles.content, !wide && styles.mobileContent]} keyboardShouldPersistTaps="handled">
+    <PagePanel dialog visible={modal} animationType="slide" onRequestClose={() => { if (!scanning && !busy && !measuring) setModal(false); }}><SafeAreaView style={styles.safe}><KeyboardAvoidingView style={[styles.shell, { maxWidth: 720 }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView ref={formScroll} contentContainerStyle={[styles.content, !wide && styles.mobileContent]} keyboardShouldPersistTaps="handled">
       <View style={styles.section}><Button title="← Mes plantes" secondary disabled={scanning || busy || measuring} onPress={() => setModal(false)} /><Text style={styles.footnote}>Étape {formStep + 1} sur 3</Text></View>
       <View style={styles.formSteps}>{['La plante', 'Ses besoins', 'Récapitulatif'].map((label, index) => <View key={label} style={[styles.formStep, index === formStep && styles.formStepActive]}><Text style={[styles.formStepText, index === formStep && styles.formStepActiveText]}>{index < formStep ? '✓' : index + 1} · {label}</Text></View>)}</View>
       <Text accessibilityRole="header" style={styles.title}>{editingId ? 'Modifier la plante' : 'Ajouter une plante'}</Text>
       <Text accessibilityLiveRegion="polite" style={styles.body}>{['Recherchez l’espèce par son nom ou identifiez-la à partir d’une photo.', 'Adaptez les repères à votre pot et à son environnement. Vous pourrez les modifier à tout moment.', 'Vérifiez votre fiche avant de l’enregistrer dans votre collection.'][formStep]}</Text>
       {formStep === 0 && <>
-      <View style={styles.row}><Button title={scanning ? 'Analyse…' : 'Prendre une photo'} onPress={() => void choosePhoto(true)} disabled={scanning || measuring || busy} /><Button title="Choisir dans la galerie" secondary onPress={() => void choosePhoto(false)} disabled={scanning || measuring || busy} /></View>
+      <View style={styles.row}><Button secondary pending={scanning} title={scanning ? 'Analyse de la photo…' : 'Prendre une photo'} onPress={() => void choosePhoto(true)} disabled={scanning || measuring || busy} /><Button title="Choisir dans la galerie" secondary onPress={() => void choosePhoto(false)} disabled={scanning || measuring || busy} /></View>
       <Text style={styles.footnote}>Facultatif : continuez ci-dessous pour saisir votre plante sans photo.</Text>
-      <SpeciesField value={form.species} onChange={value => updateForm('species', value)} />
+      <SpeciesField error={invalidField === 'species' ? error : undefined} disabled={busy} value={form.species} onChange={value => updateForm('species', value)} />
       <Field label="Nom de la plante (facultatif)" placeholder="Monstera du salon" value={form.name} onChange={value => updateForm('name', value)} />
       <Field label="Pièce" placeholder="Salon" value={form.room} onChange={value => updateForm('room', value)} />
       <View style={styles.task}>
         <Text style={styles.sectionTitle}>Le visuel de votre plante</Text>
         <View style={styles.row}>
-          <Button title="Visuel botanique" secondary={form.photoMode !== 'botanical'} disabled={busy || scanning || measuring} onPress={() => setForm(f => ({ ...f, photoMode: 'botanical' }))} />
-          <Button title="Ma photo" secondary={form.photoMode !== 'personal'} disabled={!form.photo || busy || scanning || measuring} onPress={() => setForm(f => ({ ...f, photoMode: 'personal' }))} />
+          <Button title="Visuel botanique" selected={form.photoMode === 'botanical'} disabled={busy || scanning || measuring} onPress={() => setForm(f => ({ ...f, photoMode: 'botanical' }))} />
+          <Button title="Ma photo" selected={form.photoMode === 'personal'} disabled={!form.photo || busy || scanning || measuring} onPress={() => setForm(f => ({ ...f, photoMode: 'personal' }))} />
         </View>
         <PlantVisual plant={form} style={{ height: 180, aspectRatio: undefined }} />
         <Text style={styles.footnote}>{form.photoMode === 'botanical' ? `${botanicalLabel(form)}. Votre photo personnelle reste conservée.` : 'Votre photo, avec le cadrage choisi pour le carnet et la fiche.'}</Text>
         {form.photoMode === 'personal' && <View style={styles.row}>
-          <Button title="Photo entière" secondary={form.photoFit !== 'contain'} onPress={() => setForm(f => ({ ...f, photoFit: 'contain' }))} />
-          <Button title="Remplir le cadre" secondary={form.photoFit !== 'cover'} onPress={() => setForm(f => ({ ...f, photoFit: 'cover' }))} />
+          <Button title="Photo entière" selected={form.photoFit === 'contain'} onPress={() => setForm(f => ({ ...f, photoFit: 'contain' }))} />
+          <Button title="Remplir le cadre" selected={form.photoFit === 'cover'} onPress={() => setForm(f => ({ ...f, photoFit: 'cover' }))} />
         </View>}
       </View>
       {!!suggestions.length && <View style={styles.task}><Text style={styles.sectionTitle}>Quelle plante reconnaissez-vous ?</Text><Text style={styles.body}>Choisissez l’espèce proposée par plant.id.</Text>{suggestions.map((item, index) => <Button key={`${item.scientificName}-${index}`} secondary={form.species !== item.scientificName || form.identificationSource !== 'plant.id'} title={`${item.commonName} (${item.scientificName}) · ${Math.round(item.confidence * 100)} %`} onPress={() => applyIdentification(item)} disabled={scanning || measuring || busy} />)}<Button title="Aucune : saisir l’espèce manuellement" secondary onPress={manualIdentification} disabled={scanning || measuring || busy} /></View>}
@@ -512,7 +532,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
         const estimate = estimatePlacement(garden.home!, next, form.species);
         if (area) { setForm(f => ({ ...f, room: area.name })); setIrrigation(c => ({ ...c, location: area.kind === 'garden' ? 'outdoor' : 'indoor', exposure: estimate?.hours != null ? estimate.exposure : c.exposure })); }
       }} /> : <Text style={styles.footnote}>Créez votre plan dans « Ma maison » pour placer cette plante et estimer sa lumière.</Text>}
-      {([{ key: 'interval', label: 'Fréquence manuelle (jours, utilisée si calcul désactivé)', numeric: true }, { key: 'waterAmount', label: 'Dose manuelle (ml, utilisée si calcul désactivé)', numeric: true }, { key: 'height', label: 'Hauteur de la plante (cm)', numeric: true }, { key: 'width', label: 'Largeur de la plante (cm, facultatif)', numeric: true }, { key: 'pot', label: 'Diamètre du pot (cm)', numeric: true }, { key: 'temperature', label: 'Température de la pièce ou de repli météo (°C)', numeric: true }, { key: 'soil', label: 'Terreau conseillé / notes (rétention réelle choisie ci-dessus)' }] as { key: FormField; label: string; placeholder?: string; numeric?: boolean }[]).filter(f => !irrigation.automatic || !['interval', 'waterAmount'].includes(f.key)).map(f => <Field key={f.key} label={f.label} placeholder={f.placeholder} numeric={f.numeric} value={form[f.key]} onChange={value => updateForm(f.key, value)} />)}
+      {([{ key: 'interval', label: 'Fréquence manuelle (jours, utilisée si calcul désactivé)', numeric: true }, { key: 'waterAmount', label: 'Dose manuelle (ml, utilisée si calcul désactivé)', numeric: true }, { key: 'height', label: 'Hauteur de la plante (cm)', numeric: true }, { key: 'width', label: 'Largeur de la plante (cm, facultatif)', numeric: true }, { key: 'pot', label: 'Diamètre du pot (cm)', numeric: true }, { key: 'temperature', label: 'Température de la pièce ou de repli météo (°C)', numeric: true }, { key: 'soil', label: 'Terreau conseillé / notes (rétention réelle choisie ci-dessus)' }] as { key: FormField; label: string; placeholder?: string; numeric?: boolean }[]).filter(f => !irrigation.automatic || !['interval', 'waterAmount'].includes(f.key)).map(f => <Field key={f.key} label={f.label} placeholder={f.placeholder} numeric={f.numeric} error={invalidField === f.key ? error : undefined} value={form[f.key]} onChange={value => updateForm(f.key, value)} />)}
       <View style={styles.task}><Text style={styles.sectionTitle}>Adapter l’arrosage</Text><View style={styles.section}><Text style={styles.body}>Calcul automatique</Text><Switch accessibilityLabel="Calcul automatique de l’arrosage" value={irrigation.automatic} onValueChange={automatic => setIrrigation(c => ({ ...c, automatic }))} /></View><Field label="Profondeur utile du pot (cm)" numeric value={Number.isNaN(irrigation.depth) ? '' : String(irrigation.depth)} onChange={value => setIrrigation(c => ({ ...c, depth: value ? Number(value) : NaN }))} />
       {([
         ['material', 'Matériau du pot', [['plastic', 'Plastique / émaillé'], ['terracotta', 'Terre cuite']]],
@@ -520,38 +540,38 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
         ['location', 'Emplacement', [['indoor', 'Intérieur'], ['outdoor', 'Extérieur']]],
         ['exposure', 'Exposition', [['shade', 'Faible lumière'], ['indirect', 'Lumière indirecte'], ['sun', 'Soleil direct']]],
         ['season', 'Cycle actuel de la plante', [['growing', 'Croissance'], ['rest', 'Repos végétatif']]],
-      ] as const).map(([key, label, options]) => <View key={key} style={styles.field}><Text style={styles.label}>{label}</Text><View style={[styles.row, { flexWrap: 'wrap' }]}>{options.map(([value, title]) => <Button key={value} title={`${irrigation[key] === value ? '✓ ' : ''}${title}`} secondary={irrigation[key] !== value} onPress={() => setIrrigation(c => ({ ...c, [key]: value }))} />)}</View>{key === 'exposure' && <LightMeasure key={editingId ?? 'new'} reading={lightReading} room={form.room} active={modal} disabled={disabled} onChange={setLightReading} />}</View>)}
+      ] as const).map(([key, label, options]) => <View key={key} style={styles.field}><Text style={styles.label}>{label}</Text><View style={[styles.row, { flexWrap: 'wrap' }]}>{options.map(([value, title]) => <Button key={value} title={`${irrigation[key] === value ? '✓ ' : ''}${title}`} selected={irrigation[key] === value} onPress={() => setIrrigation(c => ({ ...c, [key]: value }))} />)}</View>{key === 'exposure' && <LightMeasure key={editingId ?? 'new'} reading={lightReading} room={form.room} active={modal} disabled={disabled} onChange={setLightReading} />}</View>)}
       <SubstratePicker value={substrateDetails} fallbackType={irrigation.substrate} disabled={disabled} onChange={value => { setSubstrateDetails(value); setIrrigation(previous => ({ ...previous, substrate: value.type })); }} />
-      {!editingId && <Field label="Dernier arrosage connu (AAAA-MM-JJ, facultatif)" value={lastWateredInput} onChange={setLastWateredInput} />}
+      {!editingId && <Field label="Dernier arrosage connu (AAAA-MM-JJ, facultatif)" value={lastWateredInput} error={invalidField === 'lastWatered' ? error : undefined} onChange={value => { setLastWateredInput(value); if (invalidField === 'lastWatered') setError(''); }} />}
       <Text style={styles.body}>{preview.instruction}</Text><Text style={styles.body}>Prochaine vérification : {Number.isFinite(+preview.nextCheck) ? dateLabel(preview.nextCheck) : 'date à corriger'}</Text>{preview.reasons.map(reason => <Text key={reason} style={styles.footnote}>{reason}</Text>)}<Text style={styles.footnote}>Le cycle est choisi selon la plante, sans supposer l’hémisphère. Sans capteur, l’humidité doit être vérifiée sur la fiche. Les dimensions décrivent le pot intérieur, pas le cache-pot.</Text></View>
       </>}
       {formStep === 2 && <>
-      <View style={styles.task}><Text style={styles.sectionTitle}>{plantDisplayName(form)}</Text><Text style={styles.body}>{form.name.trim() ? `${form.species.trim()} · ` : ''}{form.room || 'Appartement'}</Text><Text style={styles.body}>Pot de {form.pot} cm · {form.height} cm de haut</Text><Text style={styles.body}>Vérification tous les {preview.interval} jours{preview.amount > 0 ? ` · dose indicative de ${preview.amount} ml` : ''}.</Text><Text style={styles.footnote}>{preview.instruction}</Text><Button title="Modifier l’identité" secondary onPress={() => moveForm(0)} /><Button title="Modifier les besoins" secondary onPress={() => moveForm(1)} /></View>
+      <View style={styles.task}><Text style={styles.sectionTitle}>{plantDisplayName(form)}</Text><Text style={styles.body}>{form.name.trim() ? `${form.species.trim()} · ` : ''}{form.room || 'Appartement'}</Text><Text style={styles.body}>Pot de {form.pot} cm · {form.height} cm de haut</Text><Text style={styles.body}>Vérification tous les {preview.interval} jours{preview.amount > 0 ? ` · dose indicative de ${preview.amount} ml` : ''}.</Text><Text style={styles.footnote}>{preview.instruction}</Text><Button title="Modifier l’identité" secondary disabled={busy} onPress={() => moveForm(0)} /><Button title="Modifier les besoins" secondary disabled={busy} onPress={() => moveForm(1)} /></View>
       <Text style={styles.sectionTitle}>Pour plus tard (facultatif)</Text>
-      <Field label="Vérifier le rempotage le (AAAA-MM-JJ)" placeholder="Par défaut : dans un an" value={form.repotDate} onChange={value => updateForm('repotDate', value)} />
-      <Field label="Personne référente pendant une absence" placeholder="Prénom — note personnelle" value={form.caretaker} onChange={value => updateForm('caretaker', value)} />
+      <Field disabled={busy} label="Vérifier le rempotage le (AAAA-MM-JJ)" placeholder="Par défaut : dans un an" value={form.repotDate} error={invalidField === 'repotDate' ? error : undefined} onChange={value => updateForm('repotDate', value)} />
+      <Field disabled={busy} label="Personne référente pendant une absence" placeholder="Prénom — note personnelle" value={form.caretaker} onChange={value => updateForm('caretaker', value)} />
       {!!form.wateringAdvice && <View style={styles.task}><Text style={styles.sectionTitle}>Conseil fourni par plant.id</Text><Text style={styles.body}>{form.wateringAdvice}</Text></View>}
       <Text style={styles.footnote}>La reconnaissance est une proposition, pas une certitude. Le calcul automatique utilise le pot et son substrat, l’espèce et l’environnement. Les coefficients sont indicatifs : l’humidité réelle prime sur l’échéance. Les dimensions ne peuvent pas être déduites d’une photo sans repère d’échelle.</Text>
       </>}
-      {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.error}>{error}</Text>}
-      <View style={styles.formActions}>{formStep > 0 && <Button title="← Précédent" secondary disabled={disabled} onPress={() => moveForm(formStep - 1)} />}{formStep < 2 ? <Button title={formStep === 0 ? 'Continuer : ses besoins →' : 'Vérifier ma fiche →'} disabled={disabled} onPress={() => moveForm(formStep + 1)} /> : <Button title={busy ? 'Enregistrement…' : editingId ? 'Enregistrer les modifications' : 'Ajouter à mes plantes'} onPress={() => void addPlant()} disabled={disabled} />}</View>
+      {!!error && !invalidField && <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.error}>{error}</Text>}
+      <View style={styles.formActions}>{formStep > 0 && <Button title="← Précédent" secondary disabled={disabled} onPress={() => moveForm(formStep - 1)} />}{formStep < 2 ? <Button title={formStep === 0 ? 'Continuer : ses besoins →' : 'Vérifier ma fiche →'} disabled={disabled} onPress={() => moveForm(formStep + 1)} /> : <Button pending={busy} title={busy ? 'Enregistrement…' : editingId ? 'Enregistrer les modifications' : 'Ajouter la plante'} onPress={() => void addPlant()} disabled={disabled} />}</View>
     </ScrollView></KeyboardAvoidingView></SafeAreaView></PagePanel>
-    <PagePanel visible={!!current} animationType="slide" onRequestClose={() => setSelected(null)}><SafeAreaView style={styles.safe}>
+    <PagePanel visible={!!current && !modal} animationType="fade" onRequestClose={() => setSelected(null)}><SafeAreaView style={styles.safe}>
+      {noticeMessage}
       <ScrollView key={current?.id} contentContainerStyle={[styles.content, !wide && styles.mobileContent, { maxWidth: 1200 }]}>
-        {noticeMessage}
         {current && <PlantDetailScreen key={current.id} plant={current} home={garden.home} caretaker={garden.caretaker} disabled={disabled}
           onBack={() => setSelected(null)} onEdit={() => openEdit(current)} onPlan={() => navigate('home')} onCaretaker={() => navigate('caretaker')}
-          onSavePlant={async (next, message) => { const ok = await save({ ...garden, plants: garden.plants.map(p => p.id === next.id ? next : p) }); if (ok) setNotice(message); return ok; }}
+          onSavePlant={async (next, message) => { const ok = await save({ ...garden, plants: garden.plants.map(p => p.id === next.id ? next : p) }); if (ok) setNotice(message, 'success'); return ok; }}
           onArchive={async () => { if (await save({ ...garden, plants: garden.plants.map(p => p.id === current.id ? setArchived(p, !p.archivedAt) : p) })) { setNotice(current.archivedAt ? 'Plante restaurée. Rappels réactivés selon vos réglages.' : 'Plante archivée. Ses données sont conservées et ses rappels suspendus.'); setSelected(null); } }}
-          onWatered={() => void watered(current)} onObserve={moisture => void observeMoisture(current, moisture)}
-          onDelete={async () => { if (await save({ ...garden, plants: garden.plants.filter(plant => plant.id !== current.id) })) setSelected(null); }} />}
+          pendingCare={carePending?.id === current.id ? carePending.kind : undefined} onWatered={() => void recordCare(current, 'water')} onObserve={moisture => void recordCare(current, moisture)}
+          onDelete={async () => { if (await save({ ...garden, plants: garden.plants.filter(plant => plant.id !== current.id) })) { setNotice('Plante supprimée.', 'success'); setSelected(null); } }} />}
       </ScrollView>
     </SafeAreaView></PagePanel>
   </View></SafeAreaView>;
 }
 
 const baseStyles = StyleSheet.create({
-  formSteps: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, formStep: { flexGrow: 1, padding: 12, borderRadius: 10, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.line }, formStepActive: { backgroundColor: palette.forest, borderColor: palette.forest }, formStepText: { color: palette.muted, fontSize: 12 }, formStepActiveText: { color: palette.surface, fontWeight: '600' }, formActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between', paddingVertical: 16, borderTopWidth: 1, borderColor: palette.line },
+  formSteps: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, formStep: { flexGrow: 1, padding: 12, borderRadius: 10, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.line }, formStepActive: { backgroundColor: palette.sage, borderColor: palette.olive }, formStepText: { color: palette.muted, fontSize: 12 }, formStepActiveText: { color: palette.ink, fontWeight: '600' }, formActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'flex-end', paddingVertical: 16, borderTopWidth: 1, borderColor: palette.line },
   safe: { flex: 1, backgroundColor: palette.paper },
   shell: { flex: 1, width: '100%', maxWidth: Platform.OS === 'web' ? 1440 : 1200, alignSelf: 'center' },
   content: { width: '100%', alignSelf: 'center', padding: 40, paddingTop: 28, paddingBottom: 48, gap: 24 },
@@ -565,6 +585,8 @@ const baseStyles = StyleSheet.create({
   field: { gap: 8 }, label: { fontSize: 13, color: palette.olive, fontWeight: '600' },
   input: { backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.line, borderRadius: 10, padding: 14, fontSize: 16, color: palette.ink },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  error: { color: '#A33827', lineHeight: 21 }, notice: { padding: 15, backgroundColor: palette.sage, borderRadius: 10, color: palette.ink, lineHeight: 21 },
+  error: { color: palette.danger, lineHeight: 21 }, invalidInput: { borderColor: palette.danger },
+  dialogBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 12, backgroundColor: 'rgba(12, 30, 20, .4)' },
+  dialog: { width: '100%', maxWidth: 740, height: '100%', maxHeight: 900, borderRadius: 18, overflow: 'hidden' },
   scanStatus: { padding: 15, backgroundColor: palette.sage, borderRadius: 10, color: palette.ink, lineHeight: 21 },
 });

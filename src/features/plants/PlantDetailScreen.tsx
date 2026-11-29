@@ -21,6 +21,7 @@ type Props = {
   home?: HomePlan;
   caretaker?: Caretaker;
   disabled: boolean;
+  pendingCare?: 'water' | 'moist' | 'dry';
   onBack: () => void;
   onEdit: () => void;
   onPlan: () => void;
@@ -49,7 +50,7 @@ function Fact({ label, value }: { label: string; value: string }) {
   return <View style={styles.fact}><Text style={styles.small}>{label}</Text><Text style={styles.factValue}>{value}</Text></View>;
 }
 
-export function PlantDetailScreen({ plant, home, caretaker, disabled, onBack, onEdit, onPlan, onCaretaker, onWatered, onObserve, onDelete, onArchive, onSavePlant }: Props) {
+export function PlantDetailScreen({ plant, home, caretaker, disabled, pendingCare, onBack, onEdit, onPlan, onCaretaker, onWatered, onObserve, onDelete, onArchive, onSavePlant }: Props) {
   const styles = useReadableStyles(baseStyles);
   const { width } = useWindowDimensions();
   const { settings } = useAccessibility();
@@ -79,14 +80,14 @@ export function PlantDetailScreen({ plant, home, caretaker, disabled, onBack, on
       <View style={[styles.heroCopy, twoColumns && styles.heroCopyWide]}>
         {twoColumns && identity}
         <View style={styles.nextCare}>{!plant.archivedAt && <>
-          <View style={styles.careHeading}><Text style={styles.eyebrow}>PROCHAINE VÉRIFICATION</Text><Text style={[styles.status, days <= 0 && styles.statusDue]}>{days < 0 ? `Retard de ${Math.abs(days)} j` : days === 0 ? 'Aujourd’hui' : days === 1 ? 'Demain' : `Dans ${days} jours`}</Text></View>
+          <View style={styles.careHeading}><Text style={styles.eyebrow}>Prochaine vérification</Text><Text style={[styles.status, days <= 0 && styles.statusDue]}>{days < 0 ? `Retard de ${Math.abs(days)} j` : days === 0 ? 'Aujourd’hui' : days === 1 ? 'Demain' : `Dans ${days} jours`}</Text></View>
           <Text style={styles.careDate}>{dateLabel(plan.nextCheck)}</Text>
           <Text style={styles.body}>{plan.instruction}</Text>
           {plan.amount > 0 && <Text style={styles.dose}>{plan.amount} ml indicatifs · seulement si le terreau a besoin d’eau</Text>}
         </>}</View>
         {!plant.archivedAt && <View style={[styles.actions, !twoColumns && { flexDirection: 'column', flexWrap: 'nowrap', width: '100%' }]}>
-          <ActionButton title={wateredToday ? 'Arrosage enregistré aujourd’hui' : 'J’ai arrosé'} fullWidth={!twoColumns} disabled={disabled || wateredToday} onPress={onWatered} />
-          <ActionButton title="Terreau encore humide" secondary fullWidth={!twoColumns} disabled={disabled} onPress={() => onObserve('moist')} />
+          <ActionButton pending={pendingCare === 'water'} title={pendingCare === 'water' ? 'Enregistrement…' : wateredToday ? 'Arrosage enregistré aujourd’hui' : 'J’ai arrosé'} fullWidth={!twoColumns} disabled={disabled || wateredToday} onPress={onWatered} />
+          <ActionButton pending={pendingCare === 'moist'} title={pendingCare === 'moist' ? 'Enregistrement…' : 'Terreau encore humide'} secondary fullWidth={!twoColumns} disabled={disabled} onPress={() => onObserve('moist')} />
         </View>}
         <Text style={styles.small}>{plant.lastWatered ? `Dernier arrosage : ${fullDate(plant.lastWatered)}` : 'Aucun arrosage enregistré pour le moment.'}</Text>
       </View>
@@ -109,7 +110,7 @@ export function PlantDetailScreen({ plant, home, caretaker, disabled, onBack, on
       <View style={styles.sections}>
         <DetailSection title="Comprendre l’arrosage" summary="Calcul, observations et marge de retard">
           {!!plant.irrigation?.checkedAt && <Text style={styles.body}>Dernière observation : terreau {plant.irrigation.moisture === 'moist' ? 'humide' : 'sec'}, le {fullDate(plant.irrigation.checkedAt)}.</Text>}
-          <ActionButton title="Signaler un terreau sec" secondary disabled={disabled || !!plant.archivedAt} onPress={() => onObserve('dry')} />
+          <ActionButton pending={pendingCare === 'dry'} title={pendingCare === 'dry' ? 'Enregistrement…' : 'Signaler un terreau sec'} secondary disabled={disabled || !!plant.archivedAt} onPress={() => onObserve('dry')} />
           <Text style={styles.detailHeading}>Comment le conseil est calculé</Text>
           {plan.reasons.map(reason => <Text key={reason} style={styles.body}>{reason}</Text>)}
           {!!plant.wateringAdvice && <><Text style={styles.detailHeading}>Conseil de plant.id</Text><Text style={styles.body}>{plant.wateringAdvice}</Text></>}
@@ -137,7 +138,13 @@ export function PlantDetailScreen({ plant, home, caretaker, disabled, onBack, on
     </View>
     <View style={styles.footer}>
       {!plant.archivedAt && <><Text style={styles.small}>Archiver conserve la fiche, la photo et les soins, en suspendant les rappels.</Text><ActionButton title="Archiver cette plante" secondary disabled={disabled} onPress={onArchive} /></>}
-      {confirmDelete ? <View style={styles.deletePanel}><Text style={styles.detailHeading}>Supprimer {plantDisplayName(plant)} ?</Text><Text style={styles.body}>Sa fiche et son historique seront supprimés définitivement.</Text><View style={styles.actions}><Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{ disabled }} onPress={onDelete} style={[styles.deleteButton, disabled && { opacity: .5 }]}><Text style={styles.deleteButtonText}>Confirmer la suppression</Text></Pressable><ActionButton title="Conserver la plante" secondary disabled={disabled} onPress={() => setConfirmDelete(false)} /></View></View> : <Pressable accessibilityRole="button" disabled={disabled} onPress={() => setConfirmDelete(true)} style={styles.deleteLink}><Text style={styles.deleteText}>Supprimer cette plante</Text></Pressable>}
+      <View style={styles.deletePanel}>
+        {confirmDelete ? <>
+          <Text accessibilityRole="header" style={styles.detailHeading}>Supprimer {plantDisplayName(plant)} ?</Text>
+          <Text style={styles.body}>Sa fiche et son historique seront supprimés définitivement.</Text>
+          <View style={styles.actions}><ActionButton title="Conserver la plante" secondary disabled={disabled} onPress={() => setConfirmDelete(false)} /><ActionButton title="Confirmer la suppression" danger disabled={disabled} onPress={onDelete} /></View>
+        </> : <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={() => setConfirmDelete(true)} style={({ pressed }) => [styles.deleteLink, pressed && { opacity: .65 }]}><Text style={styles.deleteText}>Supprimer cette plante</Text></Pressable>}
+      </View>
     </View>
   </View>;
 }
@@ -151,5 +158,5 @@ const baseStyles = StyleSheet.create({
   detailsLayout: { gap: 24 }, detailsWide: { flexDirection: 'row', alignItems: 'flex-start' }, essentials: { backgroundColor: palette.surface, padding: 24, borderWidth: 1, borderColor: palette.line, borderRadius: 18, gap: 18 }, essentialsWide: { width: 320 }, sectionTitle: { fontFamily: fonts.editorial, fontSize: 26, color: palette.ink }, fact: { gap: 5 }, factValue: { color: palette.ink, fontSize: 14, lineHeight: 22 },
   sections: { flex: 1, minWidth: 0, gap: 12 }, detailSection: { backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.line, borderRadius: 16, overflow: 'hidden' }, disclosure: { minHeight: 80, flexDirection: 'row', alignItems: 'center', padding: 20, gap: 16 }, disclosureCopy: { flex: 1, minWidth: 0, gap: 6 }, disclosureTitle: { color: palette.ink, fontSize: 16, fontWeight: '600', lineHeight: 23 }, disclosureMark: { fontSize: 23, color: palette.olive }, disclosureContent: { padding: 20, paddingTop: 0, gap: 16 }, detailHeading: { color: palette.ink, fontSize: 14, lineHeight: 22, fontWeight: '600' }, note: { padding: 16, gap: 10, backgroundColor: palette.paper, borderRadius: 12 },
   historyRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12, borderTopWidth: 1, borderColor: palette.line }, historyDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: palette.olive }, historyCopy: { flex: 1, minWidth: 0, gap: 3 }, historyCheck: { fontSize: 18, color: palette.olive },
-  footer: { borderTopWidth: 1, borderColor: palette.line, paddingTop: 12 }, deleteLink: { minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start', paddingVertical: 12 }, deleteText: { fontSize: 12, color: '#A33827' }, deletePanel: { paddingVertical: 12, gap: 14 }, deleteButton: { minHeight: 48, maxWidth: '100%', padding: 14, borderRadius: 12, backgroundColor: '#A33827', justifyContent: 'center' }, deleteButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600', textAlign: 'center' },
+  footer: { borderTopWidth: 1, borderColor: palette.line, paddingTop: 12 }, deleteLink: { minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start', paddingVertical: 12 }, deleteText: { fontSize: 14, color: palette.danger }, deletePanel: { marginTop: 16, borderTopWidth: 1, borderColor: palette.line, paddingTop: 16, gap: 12 },
 });

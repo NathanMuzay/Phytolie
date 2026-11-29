@@ -1,9 +1,11 @@
 import Constants from 'expo-constants';
+import { ActionButton } from '../../shared/ui/ActionButton';
+import { ActionFeedback } from '../../shared/ui/ActionFeedback';
 import { invitationCode, invitationLink } from './invitation';
 import { wateringPlan } from '../plants/irrigation';
 import { PlantVisual } from '../plants/PlantVisual';
 import { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { createDelegation, listDelegations, loadSharedGarden, revokeDelegation, waterSharedPlant, loadCaretakerActivity, type AccountSession, type Delegation, type SharedGarden } from '../accounts/accountApi';
 import { plantDisplayName, type Plant } from '../../shared/model';
 import { palette, fonts, useReadableStyles } from '../../shared/ui/theme';
@@ -25,10 +27,11 @@ export function DelegationPanel({ session, plants, email, notes, disabled, onOpe
   const [ids, setIds] = useState<string[]>([]);
   const [invitation, setInvitation] = useState('');
   const [created, setCreated] = useState('');
+  const [invitationMessage, setInvitationMessage] = useState('');
   const [lists, setLists] = useState<{ outgoing: Delegation[]; incoming: Delegation[] }>({ outgoing: [], incoming: [] });
   const [shared, setShared] = useState<SharedGarden | null>(null);
   const [activity, setActivity] = useState<{ plantId: string; wateredAt: string; email: string; viaLink: number }[]>([]);
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('');
+  const [pending, setPending] = useState(''), [error, setError] = useState(''), [message, setMessage] = useState('');
   const lock = useRef(false);
   async function reload() {
     const [next, log] = await Promise.all([listDelegations(session), loadCaretakerActivity(session)]);
@@ -47,15 +50,15 @@ export function DelegationPanel({ session, plants, email, notes, disabled, onOpe
     }, 30000);
     return () => clearInterval(timer);
   }, [session.token, shared?.delegation.id]);
-  async function run(action: () => Promise<void>) {
+  async function run(key: string, action: () => Promise<void>) {
     if (disabled || lock.current) return;
-    lock.current = true; setBusy(true); setError(''); setMessage('');
+    lock.current = true; setPending(key); setError(''); setMessage('');
     try { await action(); } catch (e) { setError(e instanceof Error ? e.message : 'Action impossible. Réessayez.'); }
-    finally { lock.current = false; setBusy(false); }
+    finally { lock.current = false; setPending(''); }
   }
-  const blocked = disabled || busy;
-  function button(title: string, action: () => Promise<void>) {
-    return <Pressable accessibilityRole="button" disabled={blocked} style={[styles.button, blocked && { opacity: .5 }]} onPress={() => void run(action)}><Text style={styles.buttonText}>{title}</Text></Pressable>;
+  const blocked = disabled || !!pending;
+  function button(title: string, action: () => Promise<void>, { key = title, primary = false }: { key?: string; primary?: boolean } = {}) {
+    return <ActionButton title={pending === key ? 'Traitement…' : title} secondary={!primary} pending={pending === key} disabled={blocked} onPress={() => void run(key, action)} />;
   }
   function field(label: string, value: string, change: (value: string) => void) {
     return <View style={{ gap: 8 }}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} style={styles.input} editable={!blocked} value={value} onChangeText={change} autoCapitalize="none" autoCorrect={false} /></View>;
@@ -63,6 +66,7 @@ export function DelegationPanel({ session, plants, email, notes, disabled, onOpe
   return <View style={{ gap: 24 }}>
     <Text accessibilityRole="header" style={styles.title}>Confier mes plantes temporairement</Text>
     <Text style={styles.body}>Le lien ouvre directement les plantes confiées et vos consignes, sans inscription ni connexion. Toute personne disposant du lien peut confirmer leurs arrosages pendant la période choisie. L’e-mail ci-dessus sert à identifier le destinataire dans votre suivi.</Text>
+    <Text style={styles.label}>Destinataire : {email.trim() || 'adresse e-mail à renseigner ci-dessus'}</Text>
     {field('Début (AAAA-MM-JJ)', start, setStart)}{field('Dernier jour inclus (AAAA-MM-JJ)', end, setEnd)}
     <Text style={styles.label}>Plantes à confier</Text>
     <ScrollView style={{ maxHeight: 240 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">{plants.map(plant => <View key={plant.id} style={styles.row}><Text style={[styles.body, { flex: 1 }]}>{plantDisplayName(plant)}</Text><Switch accessibilityLabel={`Confier ${plantDisplayName(plant)}`} value={ids.includes(plant.id)} disabled={blocked} onValueChange={checked => setIds(current => checked ? [...current, plant.id] : current.filter(id => id !== plant.id))} /></View>)}</ScrollView>
@@ -71,12 +75,14 @@ export function DelegationPanel({ session, plants, email, notes, disabled, onOpe
       const result = await createDelegation(session, { email, notes, startsAt: boundary(start, false), endsAt: boundary(end, true), plantIds: ids.filter(id => plants.some(p => p.id === id)) });
       const base = Platform.OS === 'web' ? `${window.location.origin}${window.location.pathname}` : process.env.EXPO_PUBLIC_WEB_URL || Constants.expoConfig?.hostUri;
       const link = invitationLink(result.invitation, base);
-      setCreated(link); setMessage(`Accès direct créé jusqu’au ${dateLabel(result.delegation.endsAt)}. Partagez le lien ou le code avec la personne, qui pourra l’ouvrir sans compte.`); await reload();
-    })}
+      setCreated(link); setInvitationMessage(`Invitation créée jusqu’au ${dateLabel(result.delegation.endsAt)}. Partagez le lien ou le code avec la personne de confiance.`);
+      try { await reload(); } catch { setError('Liste des invitations indisponible. Le lien créé reste valide.'); }
+    }, { primary: true })}
+    {!!created && <ActionFeedback message={invitationMessage} tone="success" />}
     {!!created && <View style={{ gap: 8 }}><Text style={styles.label}>Lien / code à partager (visible ici uniquement après création)</Text><TextInput accessibilityLabel="Invitation à partager" style={styles.input} value={created} editable={false} multiline selectTextOnFocus /></View>}
-    <Text accessibilityRole="header" style={styles.title}>Mes invitations envoyées</Text>
-    {lists.outgoing.map(item => <View key={item.id} style={styles.card}><Text style={styles.label}>{item.email} · {statuses[item.status]}{item.accessMode === 'link' ? ' · accès par lien' : ''}</Text><Text style={styles.body}>{dateLabel(item.startsAt)} → {dateLabel(item.endsAt)} · {item.plantIds.length} plante(s)</Text>{!['revoked', 'expired'].includes(item.status) && button('Retirer cet accès', async () => { await revokeDelegation(session, item.id); setCreated(''); await reload(); setMessage('Accès retiré immédiatement.'); })}</View>)}
-    {!lists.outgoing.length && <Text style={styles.body}>Aucune invitation envoyée.</Text>}
+    <Text accessibilityRole="header" style={styles.title}>Mes invitations</Text>
+    {lists.outgoing.map(item => <View key={item.id} style={styles.card}><Text style={styles.label}>{item.email} · {statuses[item.status]}{item.accessMode === 'link' ? ' · accès par lien' : ''}</Text><Text style={styles.body}>{dateLabel(item.startsAt)} → {dateLabel(item.endsAt)} · {item.plantIds.length} plante(s)</Text>{!['revoked', 'expired'].includes(item.status) && button('Retirer cet accès', async () => { await revokeDelegation(session, item.id); setCreated(''); await reload(); setMessage('Accès retiré immédiatement.'); }, { key: item.id })}</View>)}
+    {!lists.outgoing.length && <Text style={styles.body}>Aucune invitation créée.</Text>}
     <Text accessibilityRole="header" style={styles.title}>Ouvrir un accès reçu</Text>
     {field('Code ou lien reçu', invitation, setInvitation)}
     {button('Ouvrir le jardin partagé', async () => {
@@ -87,14 +93,14 @@ export function DelegationPanel({ session, plants, email, notes, disabled, onOpe
     {!!lists.incoming.length && <>
     <Text accessibilityRole="header" style={styles.title}>Plantes qui me sont confiées</Text>
     {button('Actualiser les accès', async () => { setShared(null); await reload(); })}
-    {lists.incoming.map(item => <View key={item.id} style={styles.card}><Text style={styles.label}>{statuses[item.status]} · {item.plantIds.length} plante(s)</Text><Text style={styles.body}>{dateLabel(item.startsAt)} → {dateLabel(item.endsAt)}</Text>{item.status === 'active' && button('Voir les plantes et consignes', async () => { setShared(null); setShared(await loadSharedGarden(session, item.id)); })}</View>)}
+    {lists.incoming.map(item => <View key={item.id} style={styles.card}><Text style={styles.label}>{statuses[item.status]} · {item.plantIds.length} plante(s)</Text><Text style={styles.body}>{dateLabel(item.startsAt)} → {dateLabel(item.endsAt)}</Text>{item.status === 'active' && button('Voir les plantes et consignes', async () => { setShared(null); setShared(await loadSharedGarden(session, item.id)); }, { key: item.id })}</View>)}
     {shared && <View style={styles.card}><Text style={styles.title}>Espace d’entretien</Text><Text style={styles.body}>{shared.delegation.notes || 'Aucune consigne supplémentaire.'}</Text>{shared.plants.map(plant => <View key={plant.id} style={styles.card}><Text style={styles.label}>{plantDisplayName(plant)}{plant.species.trim() !== plantDisplayName(plant) ? ` · ${plant.species}` : ''}</Text><PlantVisual plant={plant} /><Text style={styles.body}>{plant.room} · Vérification : {wateringPlan(plant).nextCheck.toLocaleDateString('fr-FR')}{'\n'}Dernier arrosage : {plant.lastWatered ? dateLabel(plant.lastWatered) : 'Non renseigné'}{plant.waterAmount != null ? `\nQuantité indicative si le terreau est sec : ${plant.waterAmount} ml` : ''}{plant.wateringAdvice ? `\n${plant.wateringAdvice}` : ''}</Text>{button('J’ai arrosé', async () => {
       try { setShared(await waterSharedPlant(session, shared.delegation.id, plant.id)); setMessage('Arrosage enregistré dans la collection du propriétaire.'); }
       catch (e) { setShared(null); throw e; }
-    })}</View>)}{!shared.plants.length && <Text style={styles.body}>Les plantes confiées ont été retirées de la collection.</Text>}</View>}
+    }, { key: plant.id })}</View>)}{!shared.plants.length && <Text style={styles.body}>Les plantes confiées ont été retirées de la collection.</Text>}</View>}
     </>}
     {!!activity.length && <View style={styles.card}><Text style={styles.title}>Arrosages des personnes de confiance</Text>{activity.map((item, index) => <Text key={index} style={styles.body}>{plants.find(p => p.id === item.plantId)?.name || 'Plante retirée'} · {item.viaLink ? `Lien envoyé à ${item.email}` : item.email} · {dateLabel(item.wateredAt)}</Text>)}</View>}
-    {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}{!!message && <Text accessibilityLiveRegion="polite" style={styles.body}>{message}</Text>}
+    <ActionFeedback message={error} tone="error" /><ActionFeedback message={message} />
   </View>;
 }
-const baseStyles = StyleSheet.create({ title: { fontFamily: fonts.editorial, color: palette.ink, fontSize: 26 }, body: { color: palette.muted, fontSize: 15, lineHeight: 23 }, label: { color: palette.olive, fontSize: 14 }, input: { padding: 14, borderWidth: 1, borderColor: palette.line, color: palette.ink, backgroundColor: palette.surface, fontSize: 16 }, row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }, card: { padding: 16, gap: 12, borderWidth: 1, borderColor: palette.line, borderRadius: 12 }, button: { alignSelf: 'flex-start', padding: 14, minHeight: 44, backgroundColor: palette.forest, borderRadius: 10 }, buttonText: { color: palette.surface, fontSize: 14 }, error: { color: '#A33827', fontSize: 15 } });
+const baseStyles = StyleSheet.create({ title: { fontFamily: fonts.editorial, color: palette.ink, fontSize: 26 }, body: { color: palette.muted, fontSize: 15, lineHeight: 23 }, label: { color: palette.olive, fontSize: 14 }, input: { minHeight: 48, borderRadius: 10, padding: 14, borderWidth: 1, borderColor: palette.line, color: palette.ink, backgroundColor: palette.surface, fontSize: 16 }, row: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }, card: { padding: 16, gap: 12, borderWidth: 1, borderColor: palette.line, borderRadius: 12 }, });

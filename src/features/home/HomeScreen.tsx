@@ -8,12 +8,14 @@ import { Image, Linking, PanResponder, Platform, Pressable, ScrollView, StyleShe
 import * as ImagePicker from 'expo-image-picker';
 import { newHome, validateHome, inside, validPosition, estimatePlacement, exposureLabels, type HomeArea, type HomePlan, type PlantPosition, type HomeWindow, type Exposure } from './home';
 import { hasPlantSpecies, plantDisplayName, type Plant } from '../../shared/model';
+import { ActionButton } from '../../shared/ui/ActionButton';
+import { ActionFeedback } from '../../shared/ui/ActionFeedback';
 import { SpeciesField } from '../plants/SpeciesField';
 import { palette, fonts, useReadableStyles, useThemePalette } from '../../shared/ui/theme';
 const id = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 function Action({ title, onPress, disabled = false, expanded }: { title: string; onPress: () => void; disabled?: boolean; expanded?: boolean }) {
   const styles = useReadableStyles(baseStyles);
-  return <Pressable accessibilityRole="button" aria-expanded={expanded} accessibilityState={{ disabled, ...(expanded == null ? {} : { expanded }) }} disabled={disabled} onPress={onPress} style={[styles.button, disabled && { opacity: .45 }]}><Text style={styles.buttonText}>{title}</Text></Pressable>;
+  return <Pressable accessibilityRole="button" aria-expanded={expanded} accessibilityState={{ disabled, ...(expanded == null ? {} : { expanded }) }} disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.button, (pressed || disabled) && { opacity: .65 }]}><Text style={styles.buttonText}>{title}</Text></Pressable>;
 }
 function Dropdown({ label, options, value, onChange, disabled = false }: { label: string; options: { id: string; name: string }[]; value: string; onChange: (id: string) => void; disabled?: boolean }) {
   const styles = useReadableStyles(baseStyles);
@@ -40,7 +42,7 @@ function Input({ label, value, change, numeric = false, disabled = false }: { la
   useEffect(() => { if (focused.current) return; setText(typeof value === 'number' && !Number.isFinite(value) ? '' : String(value)); }, [value]);
   return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} style={styles.input} value={numeric ? text : String(value)} onFocus={() => { focused.current = true; }} onChangeText={s => { if (numeric) { setText(s); if (!s.trim() || /^-?\d+(?:[.,]\d+)?$/.test(s)) change(s); } else change(s); }} onBlur={() => { focused.current = false; if (numeric) change(text); }} keyboardType={numeric ? 'decimal-pad' : 'default'} editable={!disabled} maxLength={numeric ? 12 : 100} /></View>;
 }
-export function PlanCanvas({ home, positions = [], onPoint, drawMode, onDraw, disabled = false, showMetadata = false, placementMode = false }: { home: HomePlan; positions?: { name: string; position: PlantPosition }[]; onPoint?: (p: PlanPoint) => void; drawMode?: 'room' | 'garden'; onDraw?: (rectangle: DrawnRectangle) => void; disabled?: boolean; showMetadata?: boolean; placementMode?: boolean }) {
+export function PlanCanvas({ home, positions = [], onPoint, drawMode, onDraw, disabled = false, showMetadata = false, placementMode = false, selectedAreaId }: { home: HomePlan; positions?: { name: string; position: PlantPosition }[]; onPoint?: (p: PlanPoint) => void; drawMode?: 'room' | 'garden'; onDraw?: (rectangle: DrawnRectangle) => void; disabled?: boolean; showMetadata?: boolean; placementMode?: boolean; selectedAreaId?: string }) {
   const { settings: appearance } = useAccessibility();
   const palette = useThemePalette();
   const styles = useReadableStyles(baseStyles);
@@ -94,7 +96,7 @@ export function PlanCanvas({ home, positions = [], onPoint, drawMode, onDraw, di
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       {Array.from({ length: Math.min(100, Math.floor(home.width)) }, (_, x) => <View key={`x${x}`} style={{ position: 'absolute', left: x * sx, top: 0, bottom: 0, borderLeftWidth: 1, borderColor: '#D8D4BF60' }} />)}
       {Array.from({ length: Math.min(100, Math.floor(home.height)) }, (_, y) => <View key={`y${y}`} style={{ position: 'absolute', top: y * sy, left: 0, right: 0, borderTopWidth: 1, borderColor: '#D8D4BF60' }} />)}
-      {home.areas.filter(a => [a.x, a.y, a.width, a.height].every(Number.isFinite)).map(a => <View key={a.id} style={{ position: 'absolute', left: a.x * sx, top: a.y * sy, width: a.width * sx, height: a.height * sy, borderWidth: 2, borderColor: palette.olive, backgroundColor: appearance.highContrast ? a.kind === 'garden' ? palette.sage : palette.surface : a.kind === 'garden' ? `${palette.sage}55` : `${palette.surface}40` }}><Text style={[styles.mapLabel, { padding: 5 }]}>{a.kind === 'garden' ? 'Jardin · ' : ''}{a.name}</Text>
+      {home.areas.filter(a => [a.x, a.y, a.width, a.height].every(Number.isFinite)).map(a => <View key={a.id} style={{ position: 'absolute', left: a.x * sx, top: a.y * sy, width: a.width * sx, height: a.height * sy, borderWidth: a.id === selectedAreaId ? 3 : 2, borderColor: a.id === selectedAreaId ? palette.terracotta : palette.olive, backgroundColor: appearance.highContrast ? a.kind === 'garden' ? palette.sage : palette.surface : a.kind === 'garden' ? `${palette.sage}55` : `${palette.surface}40` }}><Text style={[styles.mapLabel, { padding: 5 }]}>{a.kind === 'garden' ? 'Jardin · ' : ''}{a.name}</Text>
         {a.windows.map(w => { const horizontal = w.wall === 'top' || w.wall === 'bottom'; return <View key={w.id} style={{ position: 'absolute', backgroundColor: appearance.highContrast ? '#17465E' : '#468399', width: horizontal ? w.width * sx : 5, height: horizontal ? 5 : w.width * sy, left: w.wall === 'right' ? a.width * sx - 5 : horizontal ? (w.offset - w.width / 2) * sx : -2, top: w.wall === 'bottom' ? a.height * sy - 5 : horizontal ? -2 : (w.offset - w.width / 2) * sy }} />; })}
       </View>)}
       {(!movingPoint ? positions : []).map(({ name, position }, i) => <View key={`${name}-${i}`} style={{ position: 'absolute', left: position.x * sx - 12, top: position.y * sy - 12 }}><Text style={styles.pin}>●</Text><Text style={styles.mapLabel}>{name}</Text></View>)}
@@ -220,15 +222,14 @@ export function HomeScreen({ home, plants, latitude, disabled, onSave }: { home?
   return <View style={{ gap: 24 }}><Text accessibilityRole="header" style={styles.title}>Ma maison</Text>
     <View style={[styles.workspace, { flexDirection: sideBySide ? 'row' : 'column' }]}>
       {sideBySide ? <View style={[styles.card, sideBySide && styles.workspacePanel]}>
-        <View style={styles.row}><Text style={[styles.subtitle, { flex: 1 }]}>Plan actuel</Text><Action title="Éditer le plan ↗" disabled={blocked} onPress={() => setEditorOpen(true)} /></View>
+        <View style={styles.row}><Text style={[styles.subtitle, { flex: 1 }]}>Plan actuel</Text><ActionButton title={draft.areas.length ? 'Modifier le plan' : 'Créer le plan'} disabled={blocked} onPress={() => setEditorOpen(true)} /></View>
         <Text style={styles.body}>{draft.areas.length} zones · {draft.areas.reduce((sum, a) => sum+a.width*a.height, 0).toFixed(1)} m² · {draft.width} × {draft.height} m</Text>
         <PlanCanvas home={draft} positions={draftPlants.flatMap(p => positions[p.id] ? [{ name: plantDisplayName(p), position: positions[p.id]! }] : [])} disabled showMetadata />
         <Text style={styles.hint}>Ouvrez l’éditeur plein écran pour dessiner les pièces, murs droits ou arrondis, portes et fenêtres.</Text>
-        {!draft.areas.length && <Action title="Créer ma maison" disabled={blocked} onPress={() => setEditorOpen(true)} />}
       </View> : (<View style={[styles.card, sideBySide && styles.workspacePanel]}><Text style={styles.subtitle}>Dessin de la maison</Text>
-    <View style={styles.row}><Action title={importing ? 'Import…' : 'Importer un plan (image)'} disabled={blocked} onPress={() => void importPlan()} />{draft.background && <Action title="Retirer le fond importé" disabled={blocked} onPress={() => change({ ...draft, background: undefined })} />}<Action title={`${tool === 'room' ? '✓ ' : ''}Dessiner une pièce`} disabled={blocked} onPress={() => { setTool('room'); setDrawError(''); }} /><Action title={`${tool === 'garden' ? '✓ ' : ''}Dessiner un jardin`} disabled={blocked} onPress={() => { setTool('garden'); setDrawError(''); }} /><Action title="Sélectionner" disabled={blocked} onPress={() => { setTool('select'); setDrawError(''); }} /></View>
-    <Text style={styles.body}>{tool === 'select' ? 'Cliquez sur une zone pour la sélectionner.' : 'Cliquez-glissez pour dessiner. Échap annule le tracé.'}</Text>
-    <PlanCanvas home={draft} positions={draftPlants.flatMap(p => positions[p.id] ? [{ name: plantDisplayName(p), position: positions[p.id]! }] : [])} disabled={blocked} drawMode={tool === 'select' ? undefined : tool} onDraw={rectangle => {
+    <View style={styles.row}><ActionButton title={importing ? 'Import du plan…' : 'Importer un plan (image)'} pending={importing} secondary disabled={blocked} onPress={() => void importPlan()} />{draft.background && <Action title="Retirer le fond importé" disabled={blocked} onPress={() => change({ ...draft, background: undefined })} />}<ActionButton title="Dessiner une pièce" selected={tool === 'room'} disabled={blocked} onPress={() => { setTool('room'); setDrawError(''); }} /><ActionButton title="Dessiner un jardin" selected={tool === 'garden'} disabled={blocked} onPress={() => { setTool('garden'); setDrawError(''); }} /><ActionButton title="Sélectionner une zone" selected={tool === 'select'} disabled={blocked} onPress={() => { setTool('select'); setDrawError(''); }} /></View>
+    <Text accessibilityLiveRegion="polite" style={styles.body}>{tool === 'select' ? area ? `Zone sélectionnée : ${area.name}` : 'Touchez une zone pour la sélectionner.' : 'Cliquez-glissez pour dessiner. Échap annule le tracé.'}</Text>
+    <PlanCanvas home={draft} positions={draftPlants.flatMap(p => positions[p.id] ? [{ name: plantDisplayName(p), position: positions[p.id]! }] : [])} disabled={blocked} selectedAreaId={area?.id} drawMode={tool === 'select' ? undefined : tool} onDraw={rectangle => {
       if (blocked || tool === 'select') return;
       if (rectangle.width < .5 || rectangle.height < .5) { setDrawError('Tracez une zone d’au moins 0,5 × 0,5 m en faisant glisser le doigt ou le pointeur.'); return; }
       const next: HomeArea = { ...rectangle, id: id(), name: tool === 'room' ? 'Nouvelle pièce' : 'Jardin', kind: tool, windows: [], shade: 'none' };
@@ -262,7 +263,7 @@ export function HomeScreen({ home, plants, latitude, disabled, onSave }: { home?
         </ScrollView></View>
       </View>
     </View>}
-    {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}{!!message && <Text accessibilityLiveRegion="polite" style={styles.body}>{message}</Text>}<Action title="Enregistrer le plan et les emplacements" disabled={blocked} onPress={() => void commit()} />
+    <ActionFeedback message={error || message} tone={error ? 'error' : message.startsWith('Plan et emplacements enregistrés.') ? 'success' : 'info'} /><ActionButton title="Enregistrer le plan et les emplacements" disabled={blocked} onPress={() => void commit()} />
     {sideBySide && editorOpen && <DesktopHomeEditor initial={{ home: draft, positions }} plants={draftPlants} onClose={() => setEditorOpen(false)} onApply={async (snapshot: EditorSnapshot) => {
       const cleaned = Object.fromEntries(draftPlants.map(p => [p.id, snapshot.positions[p.id] && validPosition(snapshot.positions[p.id]!, snapshot.home) ? snapshot.positions[p.id] : undefined]));
       let editedPlants;
@@ -282,5 +283,5 @@ const baseStyles = StyleSheet.create({
   workspace: { gap: 24, alignItems: 'stretch' }, workspacePanel: { flex: 1, minWidth: 0 },
   card: { borderRadius: 14, padding: 18, gap: 16, borderWidth: 1, borderLeftWidth: 4, borderLeftColor: palette.terracotta, borderColor: palette.line, backgroundColor: palette.surface }, row: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'center' }, field: { gap: 6, minWidth: 140, flexGrow: 1 }, label: { color: palette.olive, fontSize: 13 },
   input: { borderWidth: 1, borderColor: palette.line, padding: 12, color: palette.ink, fontSize: 16, backgroundColor: palette.surface }, button: { alignSelf: 'flex-start', maxWidth: '100%', borderRadius: 10, padding: 12, borderWidth: 1, borderColor: palette.line, backgroundColor: palette.sage, minHeight: 44 }, buttonText: { fontSize: 14, color: palette.ink },
-  canvas: { width: '100%', borderWidth: 1, borderColor: palette.line, backgroundColor: palette.paper, overflow: 'hidden' }, mapLabel: { backgroundColor: palette.surface, alignSelf: 'flex-start', color: palette.ink, fontSize: 11, userSelect: 'none' }, pin: { fontSize: 24, color: palette.terracotta }, error: { color: '#A33827', fontSize: 15 }, link: { color: palette.olive, fontSize: 14, textDecorationLine: 'underline' },
+  canvas: { width: '100%', borderWidth: 1, borderColor: palette.line, backgroundColor: palette.paper, overflow: 'hidden' }, mapLabel: { backgroundColor: palette.surface, alignSelf: 'flex-start', color: palette.ink, fontSize: 11, userSelect: 'none' }, pin: { fontSize: 24, color: palette.terracotta }, error: { color: palette.danger, fontSize: 15 }, link: { color: palette.olive, fontSize: 14, textDecorationLine: 'underline' },
 });

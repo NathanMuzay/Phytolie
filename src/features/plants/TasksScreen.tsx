@@ -12,13 +12,14 @@ const dateLabel = (date: Date) => date.toLocaleDateString('fr-FR', { day: 'numer
 type Props = {
   plants: Plant[];
   disabled: boolean;
+  pendingCare?: { id: string; kind: 'water' | 'moist' | 'dry' };
   onWatered: (plant: Plant) => void;
   onObserve: (plant: Plant, moisture: 'dry' | 'moist') => void;
   onOpenPlant: (plant: Plant) => void;
   onAddPlant: () => void;
 };
 
-function CareCard({ plant, disabled, onWatered, onObserve, onOpenPlant }: Pick<Props, 'disabled' | 'onWatered' | 'onObserve' | 'onOpenPlant'> & { plant: Plant }) {
+function CareCard({ plant, disabled, pending, onWatered, onObserve, onOpenPlant }: Pick<Props, 'disabled' | 'onWatered' | 'onObserve' | 'onOpenPlant'> & { plant: Plant; pending?: 'water' | 'moist' | 'dry' }) {
   const styles = useReadableStyles(baseStyles);
   const [expanded, setExpanded] = useState(false);
   const { width } = useWindowDimensions();
@@ -44,8 +45,8 @@ function CareCard({ plant, disabled, onWatered, onObserve, onOpenPlant }: Pick<P
       {plan.amount > 0 && <View style={styles.dose}><Text style={styles.doseNumber}>{plan.amount} <Text style={styles.doseUnit}>ml</Text></Text><Text style={styles.doseCaption}>dose indicative</Text></View>}
     </View>
     <View style={styles.actions}>
-      <Action title="J’ai arrosé" disabled={disabled || (!!plant.lastWatered && daysUntil(new Date(plant.lastWatered)) === 0)} onPress={() => onWatered(plant)} />
-      <Action title="Encore humide · demain" secondary disabled={disabled} onPress={() => onObserve(plant, 'moist')} />
+      <Action title={pending === 'water' ? 'Enregistrement…' : 'J’ai arrosé'} pending={pending === 'water'} disabled={disabled || (!!plant.lastWatered && daysUntil(new Date(plant.lastWatered)) === 0)} onPress={() => onWatered(plant)} />
+      <Action title={pending === 'moist' ? 'Enregistrement…' : 'Terreau encore humide'} pending={pending === 'moist'} secondary disabled={disabled} onPress={() => onObserve(plant, 'moist')} />
     </View>
     <Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={`${expanded ? 'Masquer' : 'Afficher'} les conseils pour ${plantDisplayName(plant)}`} onPress={() => setExpanded(value => !value)} style={styles.disclosure}>
       <Text style={styles.disclosureText}>{expanded ? 'Masquer les conseils' : 'Conseils et détails'}</Text><Text style={styles.disclosureText}>{expanded ? '−' : '+'}</Text>
@@ -60,12 +61,12 @@ function CareCard({ plant, disabled, onWatered, onObserve, onOpenPlant }: Pick<P
       {plan.reasons.map(reason => <Text key={reason} style={styles.small}>{reason}</Text>)}
       {plant.irrigation?.checkedAt && <Text style={styles.small}>Terreau déclaré {plant.irrigation.moisture === 'moist' ? 'humide' : 'sec'} le {dateLabel(new Date(plant.irrigation.checkedAt))}.</Text>}
       {!!plant.caretaker && <Text style={styles.small}>Référent : {plant.caretaker}</Text>}
-      <Action title="Terreau sec" secondary disabled={disabled} onPress={() => onObserve(plant, 'dry')} />
+      <Action title={pending === 'dry' ? 'Enregistrement…' : 'Signaler un terreau sec'} pending={pending === 'dry'} secondary disabled={disabled} onPress={() => onObserve(plant, 'dry')} />
     </View>}
   </View>;
 }
 
-export function TasksScreen({ plants: allPlants, disabled, onWatered, onObserve, onOpenPlant, onAddPlant }: Props) {
+export function TasksScreen({ plants: allPlants, disabled, pendingCare, onWatered, onObserve, onOpenPlant, onAddPlant }: Props) {
   const styles = useReadableStyles(baseStyles);
   const { width } = useWindowDimensions();
   const { settings } = useAccessibility();
@@ -77,29 +78,27 @@ export function TasksScreen({ plants: allPlants, disabled, onWatered, onObserve,
   const repotDue = repotting.filter(plant => daysUntil(new Date(plant.repotDate)) <= 0).length;
   return <View style={styles.screen}>
     <View style={styles.intro}>
-      <Text style={styles.eyebrow}>LE RITUEL DES PLANTES</Text>
       <Text accessibilityRole="header" style={styles.title}>À faire</Text>
       <Text style={styles.introText}>Un peu d’attention, et vos plantes se portent bien.</Text>
     </View>
     <View style={styles.summary}>
-      <View style={styles.summaryLead}><Text style={styles.summaryNumber}>{String(due.length).padStart(2, '0')}</Text><View style={styles.summaryCopy}><Text style={styles.summaryTitle}>{due.length ? `plante${due.length > 1 ? 's' : ''} à vérifier` : 'Tout est à jour'}</Text><Text style={styles.small}>Aujourd’hui · {dateLabel(new Date())}</Text></View></View>
+      <View style={styles.summaryLead}><Text style={styles.summaryNumber}>{due.length}</Text><View style={styles.summaryCopy}><Text style={styles.summaryTitle}>{due.length ? `plante${due.length > 1 ? 's' : ''} à vérifier` : 'Tout est à jour'}</Text><Text style={styles.small}>Aujourd’hui · {dateLabel(new Date())}</Text></View></View>
       <View style={styles.summaryMeta}><Text style={styles.summaryMetaNumber}>{upcoming.length}</Text><Text style={styles.small}>à venir</Text></View>
       <View style={styles.summaryMeta}><Text style={styles.summaryMetaNumber}>{repotDue}</Text><Text style={styles.small}>rempotage{repotDue > 1 ? 's' : ''} à vérifier</Text></View>
     </View>
     <View style={[styles.layout, twoColumns && styles.layoutWide]}>
       <View style={styles.main}>
         <View style={styles.sectionHeading}><Text accessibilityRole="header" style={styles.sectionTitle}>Aujourd’hui</Text><Text style={styles.count}>{due.length}</Text></View>
-        {due.map(plant => <CareCard key={plant.id} plant={plant} disabled={disabled} onWatered={onWatered} onObserve={onObserve} onOpenPlant={onOpenPlant} />)}
+        {due.map(plant => <CareCard key={plant.id} plant={plant} disabled={disabled} pending={pendingCare?.id === plant.id ? pendingCare.kind : undefined} onWatered={onWatered} onObserve={onObserve} onOpenPlant={onOpenPlant} />)}
         {!due.length && <View style={styles.empty}>
           <View style={styles.emptyMark}><Text style={styles.emptyMarkText}>✓</Text></View>
           <Text style={styles.emptyTitle}>{plants.length ? 'Votre jardin peut souffler.' : 'Votre rituel commence ici.'}</Text>
           <Text style={styles.emptyText}>{plants.length ? 'Aucune vérification prévue aujourd’hui. Retrouvez les prochaines dates dans votre agenda.' : 'Ajoutez une plante pour retrouver ici ses prochains soins.'}</Text>
-          <Action title={plants.length ? 'Voir mes plantes ↗' : 'Ajouter une plante ↗'} disabled={disabled} onPress={onAddPlant} secondary />
+          {!plants.length && <Action title="Ajouter une plante" disabled={disabled} onPress={onAddPlant} />}
         </View>}
       </View>
       <View style={[styles.agenda, twoColumns && styles.agendaWide]}>
         <View style={styles.agendaPanel}>
-          <Text style={styles.eyebrow}>VOTRE AGENDA</Text>
           <View style={styles.sectionHeading}><Text accessibilityRole="header" style={styles.sectionTitle}>À venir</Text><Text style={styles.count}>{upcoming.length}</Text></View>
           <Text style={styles.small}>Les prochaines vérifications du terreau.</Text>
           {upcoming.map(plant => {
@@ -112,7 +111,6 @@ export function TasksScreen({ plants: allPlants, disabled, onWatered, onObserve,
           {!upcoming.length && <Text style={styles.agendaEmpty}>Aucune vérification à venir pour le moment.</Text>}
         </View>
         <View style={styles.agendaPanel}>
-          <Text style={styles.eyebrow}>PRENDRE RACINE</Text>
           <Text accessibilityRole="header" style={styles.sectionTitle}>Rempotage</Text>
           <Text style={styles.small}>Un repère pour vérifier la place des racines.</Text>
           {repotting.map(plant => <Pressable key={plant.id} accessibilityRole="button" accessibilityLabel={`Ouvrir ${plantDisplayName(plant)}, rempotage à vérifier le ${dateLabel(new Date(plant.repotDate))}`} onPress={() => onOpenPlant(plant)} style={({ pressed }) => [styles.agendaRow, pressed && { opacity: .5 }]}>
@@ -128,15 +126,14 @@ export function TasksScreen({ plants: allPlants, disabled, onWatered, onObserve,
 
 const baseStyles = StyleSheet.create({
   screen: { gap: 30 }, intro: { gap: 10 },
-  eyebrow: { fontFamily: fonts.annotation, fontSize: 10, letterSpacing: 1.6, color: palette.olive },
   title: { fontFamily: fonts.editorial, fontSize: 58, lineHeight: 66, letterSpacing: -2, color: palette.ink },
   introText: { fontSize: 16, lineHeight: 24, color: palette.muted },
   summary: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 24, padding: 24, borderRadius: 20, backgroundColor: palette.sage },
-  summaryLead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 18, flexGrow: 1, flexShrink: 1, maxWidth: '100%', minWidth: 0 },
+  summaryLead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: 16, flexGrow: 1, flexShrink: 1, maxWidth: '100%', minWidth: 0 },
   summaryCopy: { gap: 5, flexShrink: 1, minWidth: 0, maxWidth: '100%' }, summaryNumber: { fontFamily: fonts.editorial, fontSize: 56, lineHeight: 64, color: palette.forest },
   summaryTitle: { fontFamily: fonts.editorial, fontSize: 24, color: palette.ink },
   summaryMeta: { paddingLeft: 22, borderLeftWidth: 1, borderColor: palette.olive, gap: 4, flexShrink: 1 },
-  summaryMetaNumber: { fontFamily: fonts.editorial, fontSize: 28, color: palette.ink },
+  summaryMetaNumber: { textAlign: 'right', fontVariant: ['tabular-nums'], fontSize: 28, color: palette.ink },
   layout: { gap: 28 }, layoutWide: { flexDirection: 'row', alignItems: 'flex-start' },
   main: { flex: 1, minWidth: 0, gap: 18 }, agenda: { gap: 20 }, agendaWide: { width: 320 },
   sectionHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
@@ -152,7 +149,7 @@ const baseStyles = StyleSheet.create({
   small: { fontSize: 12, lineHeight: 19, color: palette.muted },
   careHint: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 18, padding: 16, borderRadius: 12, backgroundColor: palette.paper },
   hintCopy: { flexGrow: 1, flexShrink: 1, gap: 4 }, hintTitle: { fontSize: 14, fontWeight: '600', lineHeight: 21, color: palette.ink },
-  dose: { gap: 2 }, doseNumber: { fontFamily: fonts.editorial, fontSize: 25, color: palette.olive }, doseUnit: { fontSize: 14 }, doseCaption: { fontSize: 10, color: palette.muted },
+  dose: { gap: 4, alignItems: 'flex-end' }, doseNumber: { fontFamily: fonts.editorial, fontSize: 25, color: palette.olive }, doseUnit: { fontSize: 14 }, doseCaption: { fontSize: 10, color: palette.muted },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   disclosure: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, minHeight: 44, paddingTop: 10, borderTopWidth: 1, borderColor: palette.line },
   disclosureText: { fontSize: 12, color: palette.olive, flexShrink: 1 }, details: { gap: 12 },
