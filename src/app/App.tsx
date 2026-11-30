@@ -55,7 +55,7 @@ type InvalidField = FormField | 'lastWatered' | 'depth' | 'substrate';
 
 function PagePanel({ visible, children, onRequestClose, animationType, dialog }: React.ComponentProps<typeof Modal> & { dialog?: boolean }) {
   const { settings } = useAccessibility();
-  if (Platform.OS !== 'web') return <Modal visible={visible} onRequestClose={onRequestClose} animationType={settings.reduceMotion ? 'none' : animationType}><SafeAreaProvider>{dialog ? children : visible && <PanelEntrance>{children}</PanelEntrance>}</SafeAreaProvider></Modal>;
+  if (Platform.OS !== 'web') return <Modal visible={visible} onRequestClose={onRequestClose} animationType={settings.reduceMotion ? 'none' : animationType}><SafeAreaProvider>{visible && <PanelEntrance>{children}</PanelEntrance>}</SafeAreaProvider></Modal>;
   if (dialog) return <Modal visible={visible} transparent animationType="none" onRequestClose={onRequestClose}><View style={baseStyles.dialogBackdrop}><View accessibilityViewIsModal aria-label="Fiche de plante" style={baseStyles.dialog}>{visible && <PanelEntrance>{children}</PanelEntrance>}</View></View></Modal>;
   return visible ? <PanelEntrance>{children}</PanelEntrance> : null;
 }
@@ -162,6 +162,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
   const [invalidField, setInvalidField] = useState<InvalidField>();
   function setError(message: string, field?: typeof invalidField) { setFormError(message); setInvalidField(field); }
   const [formStep, setFormStep] = useState(0);
+  const [formDirection, setFormDirection] = useState<'left' | 'right'>('left');
   const formScroll = useRef<ScrollViewInstance>(null);
   useEffect(() => { formScroll.current?.scrollTo({ y: 0, animated: false }); }, [formStep]);
   const [notice, setFeedback] = useState<{ message: string; tone: 'info' | 'success' | 'error' }>({ message: '', tone: 'info' });
@@ -398,7 +399,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
       const needs = validateNeeds();
       if (needs.field) { setError(needs.message, needs.field); return; }
     }
-    setError(''); setFormStep(step);
+    setError(''); setFormDirection(step < formStep ? 'right' : 'left'); setFormStep(step);
   }
   async function addPlant() {
     const existing = editingId ? garden.plants.find(p => p.id === editingId) : undefined;
@@ -477,7 +478,8 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
   return <SafeAreaView style={styles.safe}><StatusBar barStyle={appearance.darkMode && !appearance.highContrast ? 'light-content' : 'dark-content'} /><View style={styles.shell}>
     <AppHeader page={page} navigate={navigate} dueCount={due.length} wide={wide && appearance.textScale < 1.5} onPreferences={() => setPreferencesOpen(true)} />
     {!modal && !current && noticeMessage}
-    <ScrollView key={tab} contentContainerStyle={[styles.content, { maxWidth: contentLimit }, !wide && styles.mobileContent]} style={Platform.OS === 'web' && current ? { display: 'none' } : undefined}
+    <PanelEntrance key={tab} variant="content">
+    <ScrollView contentContainerStyle={[styles.content, { maxWidth: contentLimit }, !wide && styles.mobileContent]} style={Platform.OS === 'web' && current ? { display: 'none' } : undefined}
       refreshControl={Platform.OS !== 'web' && tab === 'garden' ? <RefreshControl refreshing={refreshing} enabled={!busy && !scanning && !measuring} onRefresh={() => void loadGarden(true)} tintColor={palette.forest} colors={[palette.forest]} /> : undefined}>
       {missingPlant && <Text accessibilityRole="alert" style={styles.body}>Cette plante n’existe plus dans votre collection.</Text>}
       {!ready ? <Text style={styles.body}>Ouverture de votre jardin…</Text> : loadFailed && tab === 'garden' ? <View style={styles.task}><Text style={styles.sectionTitle}>Collection indisponible</Text><Text style={styles.body}>Vérifiez votre connexion au serveur, puis réessayez.</Text><Button title="Réessayer" onPress={() => void loadGarden()} /></View> : <>
@@ -511,13 +513,16 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
       </>}
       </>}
     </ScrollView>
+    </PanelEntrance>
     {(!wide || appearance.textScale >= 1.5) && !modal && !current && <AppBottomNav page={page} navigate={navigate} dueCount={due.length} />}
     <PreferencesDrawer visible={preferencesOpen || page === 'preferences'} onClose={() => { setPreferencesOpen(false); if (page === 'preferences') navigate('garden'); }}
       account={{ email: account.user.email, session: account, disabled: busy || scanning || measuring, onDisconnect: () => void switchAccount(), onRevoked: () => { void (async () => { try { await scheduleQueue.current; await syncReminders([], false); } finally { onDisconnected(); } })().catch(() => {}); } }} />
-    <PagePanel dialog visible={modal} animationType="slide" onRequestClose={() => { if (!scanning && !busy && !measuring) setModal(false); }}><SafeAreaView style={styles.safe}><KeyboardAvoidingView style={[styles.shell, { maxWidth: 720 }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView ref={formScroll} contentContainerStyle={[styles.content, !wide && styles.mobileContent]} keyboardShouldPersistTaps="handled">
+    <PagePanel dialog visible={modal} animationType="none" onRequestClose={() => { if (!scanning && !busy && !measuring) setModal(false); }}><SafeAreaView style={styles.safe}><KeyboardAvoidingView style={[styles.shell, { maxWidth: 720 }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView ref={formScroll} contentContainerStyle={[styles.content, !wide && styles.mobileContent]} keyboardShouldPersistTaps="handled">
       <View style={styles.section}><Button title="← Mes plantes" secondary disabled={scanning || busy || measuring} onPress={() => setModal(false)} /><Text style={styles.footnote}>Étape {formStep + 1} sur 3</Text></View>
       <View style={styles.formSteps}>{['La plante', 'Ses besoins', 'Récapitulatif'].map((label, index) => <View key={label} style={[styles.formStep, index === formStep && styles.formStepActive]}><Text style={[styles.formStepText, index === formStep && styles.formStepActiveText]}>{index < formStep ? '✓' : index + 1} · {label}</Text></View>)}</View>
       <Text accessibilityRole="header" style={styles.title}>{editingId ? 'Modifier la plante' : 'Ajouter une plante'}</Text>
+      <PanelEntrance key={formStep} direction={formDirection} variant="content" fill={false}>
+      <View style={styles.formStage}>
       <Text accessibilityLiveRegion="polite" style={styles.body}>{['Recherchez l’espèce par son nom ou identifiez-la à partir d’une photo.', 'Adaptez les repères à votre pot et à son environnement. Vous pourrez les modifier à tout moment.', 'Vérifiez votre fiche avant de l’enregistrer dans votre collection.'][formStep]}</Text>
       {formStep === 0 && <>
       <View style={styles.row}><Button secondary pending={scanning} title={scanning ? 'Analyse de la photo…' : 'Prendre une photo'} onPress={() => void choosePhoto(true)} disabled={scanning || measuring || busy} /><Button title="Choisir dans la galerie" secondary onPress={() => void choosePhoto(false)} disabled={scanning || measuring || busy} /></View>
@@ -574,6 +579,8 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
       <Text style={styles.footnote}>La reconnaissance est une proposition, pas une certitude. Le calcul automatique utilise le pot et son substrat, l’espèce et l’environnement. Les coefficients sont indicatifs : l’humidité réelle prime sur l’échéance. Les dimensions ne peuvent pas être déduites d’une photo sans repère d’échelle.</Text>
       </>}
       {!!error && !invalidField && <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.error}>{error}</Text>}
+      </View>
+      </PanelEntrance>
       <View style={styles.formActions}>{formStep > 0 && <Button title="← Précédent" secondary disabled={disabled} onPress={() => moveForm(formStep - 1)} />}{formStep < 2 ? <Button title={formStep === 0 ? 'Continuer : ses besoins →' : 'Vérifier ma fiche →'} disabled={disabled} onPress={() => moveForm(formStep + 1)} /> : <Button pending={busy} title={busy ? 'Enregistrement…' : editingId ? 'Enregistrer les modifications' : 'Ajouter la plante'} onPress={() => void addPlant()} disabled={disabled} />}</View>
     </ScrollView></KeyboardAvoidingView></SafeAreaView></PagePanel>
     <PagePanel visible={!!current && !modal} animationType="none" onRequestClose={() => setSelected(null)}><SafeAreaView style={styles.safe}>
@@ -591,6 +598,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
 }
 
 const baseStyles = StyleSheet.create({
+  formStage: { gap: 20 },
   formSteps: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, formStep: { flexGrow: 1, padding: 12, borderRadius: 10, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.line }, formStepActive: { backgroundColor: palette.sage, borderColor: palette.olive }, formStepText: { color: palette.muted, fontSize: 12 }, formStepActiveText: { color: palette.ink, fontWeight: '600' }, formActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'flex-end', paddingVertical: 16, borderTopWidth: 1, borderColor: palette.line },
   safe: { flex: 1, backgroundColor: palette.paper },
   shell: { flex: 1, width: '100%', maxWidth: Platform.OS === 'web' ? 1440 : 1200, alignSelf: 'center' },
