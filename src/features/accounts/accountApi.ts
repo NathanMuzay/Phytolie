@@ -1,3 +1,4 @@
+import type { HomePlan } from '../home/home';
 import type { SharedPlant } from '../caretakers/sharedGarden';
 import { getApiBase } from '../../services/apiBase.ts';
 import { parseGarden, type Garden } from '../../shared/model.ts';
@@ -24,6 +25,9 @@ async function request(path: string, method: string, token?: string, body?: unkn
 }
 export async function authenticate(mode: 'login' | 'register', email: string, password: string): Promise<AccountSession> {
   return request(`/auth/${mode}`, 'POST', undefined, { email, password });
+}
+export async function reconstructPlan(session: AccountSession, image: string, widthMeters: number): Promise<Pick<HomePlan, 'width' | 'height' | 'walls' | 'areas'>> {
+  return request('/floor-plan', 'POST', session.token, { image, widthMeters });
 }
 export async function loadAccountGarden(session: AccountSession): Promise<{ garden: Garden; revision: number }> {
   const data = await request('/garden', 'GET', session.token);

@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { openAccounts, HttpError } from './accounts.mjs';
 import { resolve } from 'node:path';
 import { identifyImage, IdentificationError } from './identification.mjs';
+import { reconstructFloor } from './floorPlan.mjs';
 import { detectDimensions, MeasurementError } from './measurement.mjs';
 import { securityConfig, createSecurity, requestIdentity, securityHeaders } from './security.mjs';
 
@@ -47,7 +48,7 @@ function methodFor(path) {
   if (path === '/garden') return ['GET', 'PUT'];
   if (path === '/delegations') return ['GET', 'POST'];
   if (path === '/delegations/activity') return ['GET'];
-  if (['/auth/register', '/auth/login', '/auth/logout', '/auth/logout-all', '/auth/password', '/identify', '/measure', '/delegations/accept'].includes(path)) return ['POST'];
+  if (['/auth/register', '/auth/login', '/auth/logout', '/auth/logout-all', '/auth/password', '/identify', '/measure', '/floor-plan', '/delegations/accept'].includes(path)) return ['POST'];
   const match = /^\/delegations\/[a-zA-Z0-9-]+\/(revoke|garden|water)$/.exec(path);
   return match ? [match[1] === 'garden' ? 'GET' : 'POST'] : undefined;
 }
@@ -108,6 +109,11 @@ const server = createServer({ maxHeaderSize: 8192, headersTimeout: 10000, reques
       security.consume('password-user', user.id, 5, 15 * MINUTE);
       releases.push(security.acquire('password-hashing', 2));
       return send(response, 200, await accounts.changePassword(token, await readJson(request, 4096)));
+    }
+    if (route === '/floor-plan') {
+      security.consume('floor-plan-user', user.id, 10, MINUTE);
+      releases.push(security.acquire('floor-plan', 2));
+      return send(response, 200, await reconstructFloor(await readJson(request, 4_010_000)));
     }
     if (route === '/garden') {
       if (request.method === 'GET') return send(response, 200, accounts.getGarden(token));

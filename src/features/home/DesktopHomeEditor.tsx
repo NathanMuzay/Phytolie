@@ -313,9 +313,9 @@ export function DesktopHomeEditor({ initial, plants, onApply, onClose }: { initi
           <Text style={styles.label}>Voilage / lumière filtrée</Text><Switch accessibilityLabel="Voilage sur la fenêtre" value={windowItem.filtered} onValueChange={filtered => { updateWindow({ filtered }); }} />
           {(['none', 'partial', 'blocked'] as const).map(obstruction => <EditorButton key={obstruction} title={{ none: 'Vue dégagée', partial: 'Obstacle partiel', blocked: 'Vue bloquée' }[obstruction]} selected={windowItem.obstruction === obstruction} onPress={() => updateWindow({ obstruction })} />)}
         </> : <>
-          {(['width', 'height', 'northAngle', 'floor', 'month'] as const).map(key => <Property key={key} label={{ width: 'Largeur du plan (m)', height: 'Profondeur du plan (m)', northAngle: 'Nord depuis le haut (°)', floor: 'Étage', month: 'Mois étudié (1–12)' }[key]} value={home[key]} numeric onChange={v => publish({ ...snapshot, home: { ...snapshot.home, [key]: number(v) } })} />)}
+          {(['width', 'height', 'northAngle', 'month'] as const).map(key => <Property key={key} label={{ width: 'Largeur du plan (m)', height: 'Profondeur du plan (m)', northAngle: 'Nord depuis le haut (°)', month: 'Mois étudié (1–12)' }[key]} value={home[key]} numeric onChange={v => publish({ ...snapshot, home: { ...snapshot.home, [key]: number(v) } })} />)}
           <Property label="Latitude (facultatif)" value={home.latitude ?? ''} numeric allowEmpty onChange={v => publish({ ...snapshot, home: { ...snapshot.home, latitude: v.trim() ? number(v) : undefined } })} />
-          <EditorButton title="Importer un plan en image" onPress={() => void importPlan()} disabled={saving} />
+          <EditorButton title="Importer une image de fond" onPress={() => void importPlan()} disabled={saving} />
           {home.background && <EditorButton title="Retirer le fond importé" onPress={() => publish({ ...snapshot, home: { ...snapshot.home, background: undefined } })} disabled={saving} />}
           <Text style={styles.hint}>Les pièces servent à placer les plantes. Les fenêtres extérieures, l’orientation et la latitude servent à estimer leur lumière. Les cloisons et portes décrivent l’aménagement ; leurs ombres ne sont pas calculées.</Text>
         </>}

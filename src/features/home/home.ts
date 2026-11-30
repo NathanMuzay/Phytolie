@@ -3,16 +3,40 @@ export type HomeWindow = { id: string; wall: 'top' | 'right' | 'bottom' | 'left'
 export type HomeArea = { id: string; name: string; kind: 'room' | 'garden'; x: number; y: number; width: number; height: number; windows: HomeWindow[]; shade: 'none' | 'partial' | 'blocked' };
 export type HomeWall = { id: string; start: { x: number; y: number }; end: { x: number; y: number }; control?: { x: number; y: number }; thickness: number };
 export type HomeOpening = { id: string; kind: 'door' | 'window'; areaId?: string; side?: HomeWindow['wall']; wallId?: string; offset: number; width: number; reversed: boolean; outward: boolean };
-export type HomePlan = { version: 1; width: number; height: number; northAngle: number; floor: number; month: number; latitude?: number; background?: string; areas: HomeArea[]; walls?: HomeWall[]; openings?: HomeOpening[] };
+export type HomePlan = { version: 1; width: number; height: number; northAngle: number; floor: number; month: number; latitude?: number; background?: string; areas: HomeArea[]; walls?: HomeWall[]; openings?: HomeOpening[]; levels?: HomePlan[] };
 export type PlantPosition = { areaId: string; x: number; y: number; height: number; preference?: Exposure };
 export const exposureLabels: Record<Exposure, string> = { shade: 'Ombre / faible lumière', indirect: 'Lumière indirecte', sun: 'Soleil direct' };
 export const newHome = (): HomePlan => ({ version: 1, width: 20, height: 15, northAngle: 0, floor: 0, month: new Date().getMonth() + 1, areas: [] });
 const number = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 export function inside(area: HomeArea, point: { x: number; y: number }) { return point.x >= area.x && point.y >= area.y && point.x <= area.x + area.width && point.y <= area.y + area.height; }
+export function homeLevels(home: HomePlan): HomePlan[] {
+  const { levels, ...main } = home;
+  return [main, ...(levels ?? [])];
+}
+export function levelForPosition(home: HomePlan, position: PlantPosition): HomePlan | undefined {
+  return homeLevels(home).find(level => level.areas.some(area => area.id === position.areaId && inside(area, position)));
+}
+export const levelLabel = (floor: number) => floor === 0 ? 'Rez-de-chaussée' : floor < 0 ? `Sous-sol ${Math.abs(floor)}` : `Étage ${floor}`;
 export function validPosition(p: PlantPosition, home?: HomePlan): boolean {
-  return !!p && typeof p.areaId === 'string' && number(p.x, 0, 100) && number(p.y, 0, 100) && number(p.height, 0, 5) && (p.preference == null || ['shade', 'indirect', 'sun'].includes(p.preference)) && !!home?.areas.some(a => a.id === p.areaId && inside(a, p));
+  return !!p && typeof p.areaId === 'string' && number(p.x, 0, 100) && number(p.y, 0, 100) && number(p.height, 0, 5) && (p.preference == null || ['shade', 'indirect', 'sun'].includes(p.preference)) && !!home && !!levelForPosition(home, p);
 }
 export function validateHome(home: HomePlan): void {
+  validateLevel(home);
+  if (home.levels == null) return;
+  if (!Array.isArray(home.levels) || home.levels.length > 11) throw new Error('Un logement peut contenir jusqu’à 12 niveaux.');
+  const floors = new Set([home.floor]);
+  const areas = new Set(home.areas.map(area => area.id));
+  for (const level of home.levels) {
+    validateLevel(level);
+    if (level.levels != null || floors.has(level.floor)) throw new Error('Les numéros des niveaux doivent être distincts.');
+    floors.add(level.floor);
+    for (const area of level.areas) {
+      if (areas.has(area.id)) throw new Error('Deux pièces partagent le même identifiant.');
+      areas.add(area.id);
+    }
+  }
+}
+function validateLevel(home: HomePlan): void {
   if (!home || home.version !== 1 || !number(home.width, 1, 100) || !number(home.height, 1, 100) || !number(home.northAngle, 0, 359) || !number(home.floor, -3, 100) || !Number.isInteger(home.floor) || !number(home.month, 1, 12) || !Number.isInteger(home.month) || (home.latitude != null && !number(home.latitude, -90, 90)) || !Array.isArray(home.areas) || home.areas.length > 60) throw new Error('Dimensions, orientation, étage ou latitude du plan invalides.');
   if (home.background != null && (typeof home.background !== 'string' || home.background.length > 4_000_000 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(home.background))) throw new Error('Importez un plan en JPEG, PNG ou WebP de moins de 3 Mo.');
   const ids = new Set<string>();
@@ -100,6 +124,9 @@ function exposed(a: HomeArea, p: PlantPosition, v: ReturnType<typeof sunVector>)
 export function estimatePlacement(home: HomePlan, p: PlantPosition, species: string) {
   try { validateHome(home); } catch { return null; }
   if (!validPosition(p, home)) return null;
+  const level = levelForPosition(home, p);
+  if (!level) return null;
+  home = level;
   const area = home.areas.find(a => a.id === p.areaId && inside(a, p));
   if (!area) return null;
   let brightness = area.kind === 'garden' ? { none: 1, partial: .6, blocked: .15 }[area.shade] : 0;

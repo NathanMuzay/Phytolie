@@ -6,7 +6,7 @@ import { PrivacyScreen } from '../features/privacy/PrivacyScreen';
 import { PreferencesDrawer } from '../features/settings/PreferencesScreen';
 import { gardenWithHome } from '../features/home/homeGarden';
 import { HomeScreen, PlacementPicker } from '../features/home/HomeScreen';
-import { estimatePlacement, validPosition, type PlantPosition } from '../features/home/home';
+import { estimatePlacement, levelForPosition, validPosition, type PlantPosition } from '../features/home/home';
 import { GuestCareScreen } from '../features/caretakers/GuestCareScreen';
 import { guestInvitationFromUrl } from '../features/caretakers/invitation';
 import { CaretakerScreen } from '../features/caretakers/CaretakerScreen';
@@ -485,7 +485,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
       {!ready ? <Text style={styles.body}>Ouverture de votre jardin…</Text> : loadFailed && tab === 'garden' ? <View style={styles.task}><Text style={styles.sectionTitle}>Collection indisponible</Text><Text style={styles.body}>Vérifiez votre connexion au serveur, puis réessayez.</Text><Button title="Réessayer" onPress={() => void loadGarden()} /></View> : <>
       {tab === 'garden' && <CollectionScreen plants={withWeather(garden.plants)} disabled={disabled} onAdd={openAdd} onOpen={plant => { setSelected(plant.id); }} onTasks={() => navigate('tasks')} />}
       {tab === 'tasks' && <TasksScreen plants={sortedPlants} disabled={disabled} pendingCare={carePending} onWatered={plant => void recordCare(plant, 'water')} onObserve={(plant, moisture) => void recordCare(plant, moisture)} onOpenPlant={plant => { setSelected(plant.id); }} onAddPlant={() => openAdd()} />}
-      {tab === 'home' && <HomeScreen home={garden.home} plants={garden.plants.filter(p => !p.archivedAt)} latitude={garden.city?.latitude} disabled={disabled} onSave={(home, positions, plants) => save(gardenWithHome({ ...garden, plants: [...plants, ...garden.plants.filter(p => p.archivedAt)] }, home, positions))} />}
+      {tab === 'home' && <HomeScreen session={account} home={garden.home} plants={garden.plants.filter(p => !p.archivedAt)} latitude={garden.city?.latitude} disabled={disabled} onSave={(home, positions, plants) => save(gardenWithHome({ ...garden, plants: [...plants, ...garden.plants.filter(p => p.archivedAt)] }, home, positions))} />}
       {tab === 'caretaker' && <CaretakerScreen session={account} plants={garden.plants.filter(p => !p.archivedAt)} onOpenInvitation={onOpenInvitation} contact={garden.caretaker} disabled={disabled} onSave={caretaker => save({ ...garden, caretaker })} />}
       {tab === 'privacy' && <PrivacyScreen onBack={() => navigate('settings')} />}
       {tab === 'settings' && <>
@@ -553,7 +553,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
       {garden.home ? <PlacementPicker home={garden.home} species={form.species} position={position} disabled={disabled} onChange={next => {
         setPosition(next);
         if (!next) return;
-        const area = garden.home!.areas.find(a => a.id === next.areaId);
+        const area = levelForPosition(garden.home!, next)?.areas.find(a => a.id === next.areaId);
         const estimate = estimatePlacement(garden.home!, next, form.species);
         if (area) { setForm(f => ({ ...f, room: area.name })); setIrrigation(c => ({ ...c, location: area.kind === 'garden' ? 'outdoor' : 'indoor', exposure: estimate?.hours != null ? estimate.exposure : c.exposure })); }
       }} /> : <Text style={styles.footnote}>Créez votre plan dans « Ma maison » pour placer cette plante et estimer sa lumière.</Text>}

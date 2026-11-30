@@ -6,7 +6,8 @@ import { rectangleFromDrag, positionAtPoint, type DrawnRectangle, type PlanPoint
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Linking, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { newHome, validateHome, inside, validPosition, estimatePlacement, exposureLabels, type HomeArea, type HomePlan, type PlantPosition, type HomeWindow, type Exposure } from './home';
+import { reconstructPlan, type AccountSession } from '../accounts/accountApi';
+import { newHome, homeLevels, levelLabel, levelForPosition, validateHome, inside, validPosition, estimatePlacement, exposureLabels, type HomeArea, type HomePlan, type PlantPosition, type HomeWindow, type Exposure } from './home';
 import { hasPlantSpecies, plantDisplayName, type Plant } from '../../shared/model';
 import { ActionButton } from '../../shared/ui/ActionButton';
 import { ActionFeedback } from '../../shared/ui/ActionFeedback';
@@ -42,7 +43,7 @@ function Input({ label, value, change, numeric = false, disabled = false }: { la
   useEffect(() => { if (focused.current) return; setText(typeof value === 'number' && !Number.isFinite(value) ? '' : String(value)); }, [value]);
   return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} style={styles.input} value={numeric ? text : String(value)} onFocus={() => { focused.current = true; }} onChangeText={s => { if (numeric) { setText(s); if (!s.trim() || /^-?\d+(?:[.,]\d+)?$/.test(s)) change(s); } else change(s); }} onBlur={() => { focused.current = false; if (numeric) change(text); }} keyboardType={numeric ? 'decimal-pad' : 'default'} editable={!disabled} maxLength={numeric ? 12 : 100} /></View>;
 }
-export function PlanCanvas({ home, positions = [], onPoint, drawMode, onDraw, disabled = false, showMetadata = false, placementMode = false, selectedAreaId }: { home: HomePlan; positions?: { name: string; position: PlantPosition }[]; onPoint?: (p: PlanPoint) => void; drawMode?: 'room' | 'garden'; onDraw?: (rectangle: DrawnRectangle) => void; disabled?: boolean; showMetadata?: boolean; placementMode?: boolean; selectedAreaId?: string }) {
+export function PlanCanvas({ home, positions = [], onPoint, drawMode, onDraw, disabled = false, placementMode = false, selectedAreaId }: { home: HomePlan; positions?: { name: string; position: PlantPosition }[]; onPoint?: (p: PlanPoint) => void; drawMode?: 'room' | 'garden'; onDraw?: (rectangle: DrawnRectangle) => void; disabled?: boolean; placementMode?: boolean; selectedAreaId?: string }) {
   const { settings: appearance } = useAccessibility();
   const palette = useThemePalette();
   const styles = useReadableStyles(baseStyles);
@@ -91,7 +92,7 @@ export function PlanCanvas({ home, positions = [], onPoint, drawMode, onDraw, di
     onPanResponderTerminate: () => { start.current = null; setPreview(null); setMovingPoint(null); },
   }), [drawing, moving, interacting, sx, sy, home, onDraw, onPoint]);
   if (!validDimensions) return <Text style={styles.body}>Renseignez des dimensions positives pour afficher le plan.</Text>;
-  return <View style={{ gap: 8 }}>{showMetadata && <Text style={styles.body}>Plan : {home.width} × {home.height} m · Nord à {home.northAngle}° du haut du plan</Text>}<View {...responder.panHandlers} style={Platform.OS === 'web' && interacting ? ({ touchAction: 'none' } as ViewStyle) : undefined}><Pressable accessibilityRole="button" aria-disabled={disabled || (!drawing && !moving && !onPoint)} accessibilityLabel={drawMode ? "Plan du logement : glisser pour dessiner une zone. La saisie des coordonnées reste disponible." : placementMode ? "Plan du logement : toucher, cliquer ou glisser pour placer la plante. Échap annule le déplacement." : "Plan du logement : toucher pour sélectionner un emplacement. Les coordonnées peuvent aussi être saisies dans le formulaire."} onLayout={e => setWidth(e.nativeEvent.layout.width)} onPress={e => { if (!drawMode && !placementMode && !disabled && onPoint) onPoint({ x: Math.round(e.nativeEvent.locationX / sx * 10) / 10, y: Math.round(e.nativeEvent.locationY / sy * 10) / 10 }); }} style={[styles.canvas, { height, ...(Platform.OS === 'web' ? { cursor: drawing ? 'crosshair' : moving ? movingPoint ? 'grabbing' : 'grab' : 'pointer' } : {}) } as ViewStyle]}>
+  return <View style={{ gap: 8 }}><View {...responder.panHandlers} style={Platform.OS === 'web' && interacting ? ({ touchAction: 'none' } as ViewStyle) : undefined}><Pressable accessibilityRole="button" aria-disabled={disabled || (!drawing && !moving && !onPoint)} accessibilityLabel={drawMode ? "Plan du logement : glisser pour dessiner une zone. La saisie des coordonnées reste disponible." : placementMode ? "Plan du logement : toucher, cliquer ou glisser pour placer la plante. Échap annule le déplacement." : "Plan du logement : toucher pour sélectionner un emplacement. Les coordonnées peuvent aussi être saisies dans le formulaire."} onLayout={e => setWidth(e.nativeEvent.layout.width)} onPress={e => { if (!drawMode && !placementMode && !disabled && onPoint) onPoint({ x: Math.round(e.nativeEvent.locationX / sx * 10) / 10, y: Math.round(e.nativeEvent.locationY / sy * 10) / 10 }); }} style={[styles.canvas, { height, ...(Platform.OS === 'web' ? { cursor: drawing ? 'crosshair' : moving ? movingPoint ? 'grabbing' : 'grab' : 'pointer' } : {}) } as ViewStyle]}>
     {home.background && <View pointerEvents="none" style={StyleSheet.absoluteFill}><Image source={{ uri: home.background }} resizeMode="stretch" style={[StyleSheet.absoluteFill, { opacity: .4 }]} /></View>}
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       {Array.from({ length: Math.min(100, Math.floor(home.width)) }, (_, x) => <View key={`x${x}`} style={{ position: 'absolute', left: x * sx, top: 0, bottom: 0, borderLeftWidth: 1, borderColor: '#D8D4BF60' }} />)}
@@ -116,7 +117,18 @@ function PlacementDetails({ home, position, species, onChange, disabled }: { hom
   const styles = useReadableStyles(baseStyles);
   return <View style={{ gap: 16 }}><Text style={styles.label}>Besoin lumineux : profil de l’espèce ou choix manuel</Text><View style={styles.row}><Action title="Profil de l’espèce" disabled={disabled} onPress={() => onChange({ ...position, preference: undefined })} />{(['shade', 'indirect', 'sun'] as Exposure[]).map(value => <Action key={value} title={`${position.preference === value ? '✓ ' : ''}${exposureLabels[value]}`} disabled={disabled} onPress={() => onChange({ ...position, preference: value })} />)}</View><ExposureDetails home={home} position={position} species={species} /><Action title="Retirer le pin" disabled={disabled} onPress={() => onChange(undefined)} /></View>;
 }
-export function PlacementPicker({ home, position, species, onChange, disabled = false, embedded = false }: { home: HomePlan; position?: PlantPosition; species: string; onChange: (p: PlantPosition | undefined) => void; disabled?: boolean; embedded?: boolean }) {
+export function PlacementPicker(props: Parameters<typeof FloorPlacementPicker>[0]) {
+  const styles = useReadableStyles(baseStyles);
+  const levels = homeLevels(props.home);
+  const [floor, setFloor] = useState(() => props.position ? levelForPosition(props.home, props.position)?.floor ?? props.home.floor : props.home.floor);
+  const level = levels.find(item => item.floor === floor) ?? levels[0];
+  const position = props.position && validPosition(props.position, level) ? props.position : undefined;
+  return <View style={{ gap: 12 }}>
+    {levels.length > 1 && <View style={styles.row}>{levels.map(item => <ActionButton key={item.floor} title={levelLabel(item.floor)} selected={item.floor === level.floor} disabled={props.disabled} onPress={() => setFloor(item.floor)} />)}</View>}
+    <FloorPlacementPicker key={level.floor} {...props} home={level} position={position} />
+  </View>;
+}
+function FloorPlacementPicker({ home, position, species, onChange, disabled = false, embedded = false }: { home: HomePlan; position?: PlantPosition; species: string; onChange: (p: PlantPosition | undefined) => void; disabled?: boolean; embedded?: boolean }) {
   const styles = useReadableStyles(baseStyles);
   const [message, setMessage] = useState('');
   const [coordinates, setCoordinates] = useState(false);
@@ -164,7 +176,61 @@ function PlantDetailsEditor({ home, plant, position, active, disabled, onChange,
   </View>;
 }
 
-export function HomeScreen({ home, plants, latitude, disabled, onSave }: { home?: HomePlan; plants: Plant[]; latitude?: number; disabled: boolean; onSave: (home: HomePlan, positions: Record<string, PlantPosition | undefined>, plants: Plant[]) => Promise<boolean> }) {
+type HomeScreenProps = { home?: HomePlan; plants: Plant[]; latitude?: number; disabled: boolean; onSave: (home: HomePlan, positions: Record<string, PlantPosition | undefined>, plants: Plant[]) => Promise<boolean> };
+export function HomeScreen({ session, home, plants, latitude, disabled, onSave }: HomeScreenProps & { session: AccountSession }) {
+  const styles = useReadableStyles(baseStyles);
+  const base = home ?? { ...newHome(), latitude };
+  const levels = homeLevels(base);
+  const [floor, setFloor] = useState(base.floor);
+  const [floorNumber, setFloorNumber] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [error, setError] = useState('');
+  const level = levels.find(item => item.floor === floor) ?? levels[0];
+  const localPlants = plants.filter(plant => !plant.position || validPosition(plant.position, level));
+  const retained = plants.filter(plant => plant.position && !validPosition(plant.position, level));
+  const persistedPositions = Object.fromEntries(plants.map(plant => [plant.id, plant.position]));
+
+  async function saveLevel(next: HomePlan, positions: Record<string, PlantPosition | undefined>, updatedPlants: Plant[]) {
+    const updated = levels.map(item => item.floor === level.floor ? { ...next, floor: level.floor } : item);
+    const saved = await onSave({ ...updated[0], ...(updated.length > 1 ? { levels: updated.slice(1) } : {}) },
+      { ...persistedPositions, ...positions }, [...updatedPlants, ...retained]);
+    if (saved) setDirty(false);
+    return saved;
+  }
+  async function addFloor() {
+    const number = Number(floorNumber);
+    if (!/^-?\d+$/.test(floorNumber.trim()) || number < -3 || number > 100 || levels.some(item => item.floor === number)) {
+      setError('Indiquez un numéro libre entre −3 et 100.'); return;
+    }
+    if (levels.length >= 12) { setError('Le logement contient déjà 12 niveaux.'); return; }
+    setError(''); setAdding(true);
+    try {
+      const next = { ...newHome(), floor: number, northAngle: level.northAngle, latitude: level.latitude };
+      if (await onSave({ ...base, levels: [...levels.slice(1), next] }, persistedPositions, plants)) {
+        setFloor(number); setFloorNumber('');
+      } else setError('L’étage n’a pas pu être ajouté. Réessayez.');
+    } catch (issue) { setError(issue instanceof Error ? issue.message : 'Impossible d’ajouter cet étage.'); }
+    finally { setAdding(false); }
+  }
+  return <View style={{ gap: 24 }}>
+    <Text accessibilityRole="header" style={styles.title}>Ma maison</Text>
+    <View style={styles.card}>
+      <Text accessibilityRole="header" style={styles.subtitle}>Niveaux du logement</Text>
+      <View style={styles.row}>{[...levels].sort((a, b) => a.floor - b.floor).map(item =>
+        <ActionButton key={item.floor} title={levelLabel(item.floor)} selected={item.floor === level.floor} disabled={disabled || adding || analyzing || dirty} onPress={() => setFloor(item.floor)} />
+      )}</View>
+      <View style={styles.row}><Input label="Numéro du niveau (0 = rez-de-chaussée)" value={floorNumber} change={setFloorNumber} disabled={disabled || adding || analyzing || dirty} />
+        <ActionButton title="Ajouter un niveau" secondary pending={adding} disabled={disabled || analyzing || dirty || !floorNumber.trim()} onPress={() => void addFloor()} />
+      </View>
+      {dirty && <Text style={styles.hint}>Enregistrez le niveau en cours avant d’en changer.</Text>}
+      {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+    </View>
+    <FloorEditor key={level.floor} session={session} home={level} plants={localPlants} latitude={latitude} disabled={disabled || adding} onSave={saveLevel} onDirty={() => setDirty(true)} onAnalyzing={setAnalyzing} />
+  </View>;
+}
+function FloorEditor({ session, home, plants, latitude, disabled, onSave, onDirty, onAnalyzing }: HomeScreenProps & { session: AccountSession; onDirty: () => void; onAnalyzing: (running: boolean) => void }) {
   const styles = useReadableStyles(baseStyles);
   const { width: screenWidth } = useWindowDimensions();
   const sideBySide = Platform.OS === 'web' && screenWidth >= 860;
@@ -180,9 +246,14 @@ export function HomeScreen({ home, plants, latitude, disabled, onSave }: { home?
   const [tool, setTool] = useState<'select' | 'room' | 'garden'>('select');
   const [error, setError] = useState(''), [message, setMessage] = useState(''), [importing, setImporting] = useState(false);
   const area = draft.areas.find(a => a.id === selected) ?? draft.areas[0], plant = draftPlants.find(p => p.id === plantId) ?? draftPlants[0];
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const [importImage, setImportImage] = useState('');
+  const [importError, setImportError] = useState(''), [importResult, setImportResult] = useState('');
+  const [planWidth, setPlanWidth] = useState('');
   const blocked = disabled || importing;
   const plantOptions = draftPlants.map(p => ({ id: p.id, name: plantDisplayName(p) }));
-  const change = (next: HomePlan) => { setDraft(next); setMessage('Modifications non enregistrées.'); setError(''); };
+  const change = (next: HomePlan) => { setDraft(next); onDirty(); setMessage('Modifications non enregistrées.'); setError(''); };
   function updateArea(patch: Partial<HomeArea>) { if (area) change({ ...draft, areas: draft.areas.map(a => a.id === area.id ? { ...a, ...patch } : a) }); }
   function addArea(kind: 'room' | 'garden', point = { x: 0, y: 0 }) {
     const x = Math.min(point.x, draft.width - .5), y = Math.min(point.y, draft.height - .5);
@@ -190,7 +261,7 @@ export function HomeScreen({ home, plants, latitude, disabled, onSave }: { home?
     change({ ...draft, areas: [...draft.areas, next] }); setSelected(next.id); setTool('select');
   }
   async function importPlan() {
-    setImporting(true); setError('');
+    setImporting(true); setImportError(''); setImportResult('');
     try {
       const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: .7 });
       if (result.canceled) return;
@@ -198,8 +269,27 @@ export function HomeScreen({ home, plants, latitude, disabled, onSave }: { home?
       if (!asset.base64) throw new Error('Impossible de lire le plan. Choisissez une autre image.');
       const background = `data:${asset.mimeType || 'image/jpeg'};base64,${asset.base64}`;
       if (!/^data:image\/(jpeg|png|webp);base64,/.test(background) || background.length > 4_000_000) throw new Error('Choisissez une image JPEG, PNG ou WebP de moins de 3 Mo. Pour un PDF, exportez une page en image.');
-      change({ ...draft, background });
-    } catch (e) { setError(e instanceof Error ? e.message : 'Import impossible.'); } finally { setImporting(false); }
+      setImportImage(background); setPlanWidth('');
+    } catch (e) { setImportError(e instanceof Error ? e.message : 'Import impossible.'); } finally { setImporting(false); }
+  }
+  async function applyImport() {
+    if (blocked || !importImage) return;
+    const width = Number(planWidth.trim().replace(',', '.'));
+    if (!Number.isFinite(width) || width < 1 || width > 100) { setImportError('Indiquez la largeur réelle extérieure, entre 1 et 100 m.'); return; }
+    setImporting(true); onAnalyzing(true); setImportError(''); setImportResult('');
+    try {
+      const geometry = await reconstructPlan(session, importImage, width);
+      if (!mounted.current) return;
+      const next = { ...draft, ...geometry, background: undefined, openings: [] };
+      validateHome(next);
+      const editedPlants = validatePlants();
+      const cleared = Object.fromEntries(editedPlants.map(plant => [plant.id, undefined]));
+      if (await onSave(next, cleared, editedPlants)) {
+        setDraft(next); setMessage(''); setError(''); setDraftPlants(editedPlants); setPositions(cleared); setSelected(''); setImportImage('');
+        setImportResult(`Plan enregistré : ${geometry.walls?.length ?? 0} mur(s) et ${geometry.areas.length} pièce(s) détectés.`);
+      } else setImportError('Le plan détecté n’a pas pu être enregistré. Réessayez.');
+    } catch (issue) { setImportError(issue instanceof Error ? issue.message : 'Impossible d’analyser le plan.'); }
+    finally { if (mounted.current) { setImporting(false); onAnalyzing(false); } }
   }
   function validatePlants() {
     const originalSpecies = new Map(plants.map(p => [p.id, p.species]));
@@ -219,15 +309,28 @@ export function HomeScreen({ home, plants, latitude, disabled, onSave }: { home?
       else setError('Enregistrement impossible : vos modifications restent dans l’éditeur.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Plan invalide.'); }
   }
-  return <View style={{ gap: 24 }}><Text accessibilityRole="header" style={styles.title}>Ma maison</Text>
+  return <View style={{ gap: 24 }}>
+    <View style={styles.card}>
+      <Text accessibilityRole="header" style={styles.subtitle}>Importer le plan de ce niveau</Text>
+      <Text style={styles.body}>Choisissez une image de dessus, puis indiquez la largeur extérieure réelle pour placer les murs à l’échelle. L’image est analysée sur le serveur Phytolie.</Text>
+      <ActionButton title="Choisir une image du plan" secondary disabled={blocked} onPress={() => void importPlan()} />
+      {!!importImage && <>
+        <Image source={{ uri: importImage }} resizeMode="contain" accessibilityLabel="Image du plan à analyser" style={{ width: '100%', height: 200 }} />
+        <Input numeric label="Largeur extérieure, du mur le plus à gauche au mur le plus à droite (m)" value={planWidth} disabled={blocked} change={setPlanWidth} />
+        {!!(draft.areas.length || draft.walls?.length) && <Text style={styles.body}>L’import remplacera les murs, pièces et emplacements de ce niveau.</Text>}
+        <View style={styles.row}><ActionButton title={draft.areas.length || draft.walls?.length ? 'Remplacer par le plan détecté' : 'Détecter et enregistrer les murs'} pending={importing} disabled={blocked} onPress={() => void applyImport()} /><ActionButton title="Annuler l’import" secondary disabled={blocked} onPress={() => { setImportImage(''); setImportError(''); }} /></View>
+      </>}
+      <ActionFeedback message={importError || importResult} tone={importError ? 'error' : 'success'} />
+    </View>
+    <Text style={styles.body}>Dimensions du niveau : {draft.width.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} × {draft.height.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} m · {draft.walls?.length ?? 0} murs</Text>
     <View style={[styles.workspace, { flexDirection: sideBySide ? 'row' : 'column' }]}>
       {sideBySide ? <View style={[styles.card, sideBySide && styles.workspacePanel]}>
-        <View style={styles.row}><Text style={[styles.subtitle, { flex: 1 }]}>Plan actuel</Text><ActionButton title={draft.areas.length ? 'Modifier le plan' : 'Créer le plan'} disabled={blocked} onPress={() => setEditorOpen(true)} /></View>
-        <Text style={styles.body}>{draft.areas.length} zones · {draft.areas.reduce((sum, a) => sum+a.width*a.height, 0).toFixed(1)} m² · {draft.width} × {draft.height} m</Text>
-        <PlanCanvas home={draft} positions={draftPlants.flatMap(p => positions[p.id] ? [{ name: plantDisplayName(p), position: positions[p.id]! }] : [])} disabled showMetadata />
+        <View style={styles.row}><Text style={[styles.subtitle, { flex: 1 }]}>Plan actuel</Text><ActionButton title={draft.areas.length || draft.walls?.length ? 'Modifier le plan' : 'Créer le plan'} disabled={blocked} onPress={() => setEditorOpen(true)} /></View>
+        <Text style={styles.body}>{draft.areas.length} zones · {draft.areas.reduce((sum, a) => sum+a.width*a.height, 0).toFixed(1)} m² repérés</Text>
+        <PlanCanvas home={draft} positions={draftPlants.flatMap(p => positions[p.id] ? [{ name: plantDisplayName(p), position: positions[p.id]! }] : [])} disabled />
         <Text style={styles.hint}>Ouvrez l’éditeur plein écran pour dessiner les pièces, murs droits ou arrondis, portes et fenêtres.</Text>
       </View> : (<View style={[styles.card, sideBySide && styles.workspacePanel]}><Text style={styles.subtitle}>Dessin de la maison</Text>
-    <View style={styles.row}><ActionButton title={importing ? 'Import du plan…' : 'Importer un plan (image)'} pending={importing} secondary disabled={blocked} onPress={() => void importPlan()} />{draft.background && <Action title="Retirer le fond importé" disabled={blocked} onPress={() => change({ ...draft, background: undefined })} />}<ActionButton title="Dessiner une pièce" selected={tool === 'room'} disabled={blocked} onPress={() => { setTool('room'); setDrawError(''); }} /><ActionButton title="Dessiner un jardin" selected={tool === 'garden'} disabled={blocked} onPress={() => { setTool('garden'); setDrawError(''); }} /><ActionButton title="Sélectionner une zone" selected={tool === 'select'} disabled={blocked} onPress={() => { setTool('select'); setDrawError(''); }} /></View>
+    <View style={styles.row}>{draft.background && <Action title="Retirer le fond importé" disabled={blocked} onPress={() => change({ ...draft, background: undefined })} />}<ActionButton title="Dessiner une pièce" selected={tool === 'room'} disabled={blocked} onPress={() => { setTool('room'); setDrawError(''); }} /><ActionButton title="Dessiner un jardin" selected={tool === 'garden'} disabled={blocked} onPress={() => { setTool('garden'); setDrawError(''); }} /><ActionButton title="Sélectionner une zone" selected={tool === 'select'} disabled={blocked} onPress={() => { setTool('select'); setDrawError(''); }} /></View>
     <Text accessibilityLiveRegion="polite" style={styles.body}>{tool === 'select' ? area ? `Zone sélectionnée : ${area.name}` : 'Touchez une zone pour la sélectionner.' : 'Cliquez-glissez pour dessiner. Échap annule le tracé.'}</Text>
     <PlanCanvas home={draft} positions={draftPlants.flatMap(p => positions[p.id] ? [{ name: plantDisplayName(p), position: positions[p.id]! }] : [])} disabled={blocked} selectedAreaId={area?.id} drawMode={tool === 'select' ? undefined : tool} onDraw={rectangle => {
       if (blocked || tool === 'select') return;
@@ -241,11 +344,11 @@ export function HomeScreen({ home, plants, latitude, disabled, onSave }: { home?
         {coordinates && <View style={{ gap: 16 }}><View style={styles.row}>{(['width', 'height'] as const).map(key => <Input key={key} disabled={blocked} numeric label={key === 'width' ? 'Largeur du plan (m)' : 'Hauteur du plan (m)'} value={draft[key]} change={s => change({ ...draft, [key]: s.trim() ? Number(s.replace(',', '.')) : NaN })} />)}</View><View style={styles.row}><Action title="＋ Pièce par coordonnées" disabled={blocked} onPress={() => addArea('room')} /><Action title="＋ Jardin par coordonnées" disabled={blocked} onPress={() => addArea('garden')} /></View>{area && <><Text style={styles.label}>Coordonnées de {area.name}</Text>
 <View style={styles.row}>{(['x', 'y', 'width', 'height'] as const).map(key => <Input key={key} numeric disabled={blocked} label={{ x: 'Zone X (m)', y: 'Zone Y (m)', width: 'Largeur de la zone (m)', height: 'Profondeur de la zone (m)' }[key]} value={area[key]} change={s => updateArea({ [key]: s.trim() ? Number(s.replace(',', '.')) : NaN })} />)}</View></>}</View>}
       </View>)}
-      <View style={[styles.card, sideBySide && styles.workspacePanel]}><Text style={styles.subtitle}>Plantes à placer</Text><Text style={styles.body}>Choisissez la plante à placer.</Text><Dropdown label="Plante à placer" options={plantOptions} value={plant?.id ?? ''} disabled={blocked} onChange={setPlantId} />{plant ? <PlacementPicker key={plant.id} embedded home={draft} species={plant.species} position={positions[plant.id]} disabled={blocked} onChange={p => { setPositions(current => ({ ...current, [plant.id]: p })); setMessage('Emplacements non enregistrés.'); }} /> : <><PlanCanvas home={draft} disabled /><Text style={styles.body}>Ajoutez une plante à votre collection pour la placer sur le plan.</Text></>}</View>
+      <View style={[styles.card, sideBySide && styles.workspacePanel]}><Text style={styles.subtitle}>Plantes à placer</Text><Text style={styles.body}>Choisissez la plante à placer.</Text><Dropdown label="Plante à placer" options={plantOptions} value={plant?.id ?? ''} disabled={blocked} onChange={setPlantId} />{plant ? <PlacementPicker key={plant.id} embedded home={draft} species={plant.species} position={positions[plant.id]} disabled={blocked} onChange={p => { setPositions(current => ({ ...current, [plant.id]: p })); setMessage('Emplacements non enregistrés.'); onDirty(); }} /> : <><PlanCanvas home={draft} disabled /><Text style={styles.body}>Ajoutez une plante à votre collection pour la placer sur le plan.</Text></>}</View>
     </View>
     <Action title={details ? 'Moins de détails' : 'Plus de détails'} expanded={details} onPress={() => setDetails(v => !v)} />
     {details && <View style={{ gap: 24 }}>
-    {!sideBySide && <View style={styles.card}><Text style={styles.subtitle}>Orientation et exposition</Text><View style={styles.row}>{(['northAngle', 'floor', 'month'] as const).map(key => <Input key={key} disabled={blocked} numeric label={{ northAngle: 'Orientation du haut du plan (0° nord, 90° est)', floor: 'Étage (0 = rez-de-chaussée)', month: 'Mois étudié (1 à 12)' }[key]} value={draft[key]} change={s => change({ ...draft, [key]: s.trim() ? Number(s.replace(',', '.')) : NaN })} />)}<Input label="Latitude (−90 à 90, nécessaire au calcul solaire)" value={draft.latitude ?? ''} numeric disabled={blocked} change={s => change({ ...draft, latitude: s.trim() ? Number(s.replace(',', '.')) : undefined })} /></View>{latitude != null && <Action title="Utiliser la latitude de ma ville" disabled={blocked} onPress={() => change({ ...draft, latitude })} />}<Text style={styles.hint}>Ville dans « Mon espace ». Calcul par mois, en heures solaires, sans météo. L’étage est informatif.</Text></View>}
+    {!sideBySide && <View style={styles.card}><Text style={styles.subtitle}>Orientation et exposition</Text><View style={styles.row}>{(['northAngle', 'month'] as const).map(key => <Input key={key} disabled={blocked} numeric label={{ northAngle: 'Orientation du haut du plan (0° nord, 90° est)', month: 'Mois étudié (1 à 12)' }[key]} value={draft[key]} change={s => change({ ...draft, [key]: s.trim() ? Number(s.replace(',', '.')) : NaN })} />)}<Input label="Latitude (−90 à 90, nécessaire au calcul solaire)" value={draft.latitude ?? ''} numeric disabled={blocked} change={s => change({ ...draft, latitude: s.trim() ? Number(s.replace(',', '.')) : undefined })} /></View>{latitude != null && <Action title="Utiliser la latitude de ma ville" disabled={blocked} onPress={() => change({ ...draft, latitude })} />}<Text style={styles.hint}>Ville dans « Mon espace ». Calcul par mois, en heures solaires, sans météo. L’étage est informatif.</Text></View>}
       <View style={[styles.workspace, { flexDirection: sideBySide ? 'row' : 'column' }]}>
         {!sideBySide && <View style={[styles.card, sideBySide && styles.workspacePanel]}><Text accessibilityRole="header" style={styles.subtitle}>Pièces et jardins · {draft.areas.length}</Text><Dropdown label="Pièce ou jardin à afficher" options={draft.areas} value={area?.id ?? ''} disabled={blocked} onChange={value => { setSelected(value); setTool('select'); }} /><ScrollView key={area?.id} accessibilityLabel="Détails de la pièce ou du jardin sélectionné" style={[styles.detailsScroll, { height: 440 }]} contentContainerStyle={styles.detailsContent} showsVerticalScrollIndicator persistentScrollbar nestedScrollEnabled keyboardShouldPersistTaps="handled">
           {draft.areas.filter(a => a.id === area?.id).map(a => <AreaDetails key={a.id} area={a} active={area?.id === a.id} blocked={blocked} onSelect={() => { setSelected(a.id); setTool('select'); }} onChange={next => change({ ...draft, areas: draft.areas.map(item => item.id === a.id ? next : item) })} onRemove={() => { const next = removeArea({ home: draft, positions }, a.id); change(next.home); setPositions(next.positions); if (selected === a.id) setSelected(''); }} />)}
@@ -258,7 +361,7 @@ export function HomeScreen({ home, plants, latitude, disabled, onSave }: { home?
             if ('height' in patch || 'width' in patch || 'pot' in patch) next.measurement = undefined;
             if ('species' in patch) { next.botanicalImage = undefined; next.identificationConfidence = undefined; next.identificationSource = undefined; next.family = undefined; next.description = undefined; next.wateringAdvice = undefined; }
             return next;
-          })); setMessage('Modifications des plantes non enregistrées.'); }} onPosition={position => { setPositions(current => ({ ...current, [p.id]: position })); setMessage('Emplacements non enregistrés.'); }} />)}
+          })); setMessage('Modifications des plantes non enregistrées.'); onDirty(); }} onPosition={position => { setPositions(current => ({ ...current, [p.id]: position })); setMessage('Emplacements non enregistrés.'); onDirty(); }} />)}
           {!draftPlants.length && <Text style={styles.body}>Ajoutez une plante à la collection pour afficher ses détails ici.</Text>}
         </ScrollView></View>
       </View>
@@ -269,9 +372,9 @@ export function HomeScreen({ home, plants, latitude, disabled, onSave }: { home?
       let editedPlants;
       try { editedPlants = validatePlants(); }
       catch (error) { setError(error instanceof Error ? error.message : 'Fiche invalide.'); setEditorOpen(false); return false; }
-      if (!await onSave(snapshot.home, cleaned, editedPlants)) return false;
+      if (!await onSave({ ...snapshot.home, floor: draft.floor }, cleaned, editedPlants)) return false;
       setDraftPlants(editedPlants);
-      setDraft(snapshot.home); setPositions(cleaned); setEditorOpen(false); setMessage('Plan et emplacements enregistrés.'); setError(''); return true;
+      setDraft({ ...snapshot.home, floor: draft.floor }); setPositions(cleaned); setEditorOpen(false); setMessage('Plan et emplacements enregistrés.'); setError(''); return true;
     }} />}
 
   </View>;
