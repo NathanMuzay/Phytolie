@@ -3,7 +3,7 @@ import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-nati
 import { configureApiHost } from '../services/apiBase';
 import { AccessibilityProvider, useAccessibility } from '../shared/accessibility/AccessibilityProvider';
 import { PrivacyScreen } from '../features/privacy/PrivacyScreen';
-import { PreferencesScreen } from '../features/settings/PreferencesScreen';
+import { PreferencesDrawer } from '../features/settings/PreferencesScreen';
 import { gardenWithHome } from '../features/home/homeGarden';
 import { HomeScreen, PlacementPicker } from '../features/home/HomeScreen';
 import { estimatePlacement, validPosition, type PlantPosition } from '../features/home/home';
@@ -74,6 +74,7 @@ export default function App() {
 
 function AppContent() {
   const colors = useThemePalette();
+  const [signedOutPreferences, setSignedOutPreferences] = useState(false);
   const [account, setAccount] = useState<AccountSession | null>(null);
   const [invitation, setInvitation] = useState<string | null>(() => Platform.OS === 'web' ? guestInvitationFromUrl(window.location.href) : null);
   const { page, navigate } = usePage();
@@ -110,8 +111,7 @@ function AppContent() {
   }, [account, navigate, invitation]);
   if (invitation !== null) return <GuestCareScreen key={invitation} invitation={invitation} onExit={exitInvitation} />;
   if (!account && page === 'privacy') return <SafeAreaView style={{ flex: 1, backgroundColor: colors.paper }}><ScrollView contentContainerStyle={{ padding: 24, gap: 24, width: '100%', maxWidth: 980, alignSelf: 'center' }}><PrivacyScreen onBack={() => navigate('account')} backLabel="Connexion" /></ScrollView></SafeAreaView>;
-  if (!account && page === 'preferences') return <SafeAreaView style={{ flex: 1, backgroundColor: colors.paper }}><ScrollView contentContainerStyle={{ padding: 24, gap: 24 }}><PreferencesScreen /><Button title="Retour à la connexion" onPress={() => navigate('account')} /></ScrollView></SafeAreaView>;
-  if (!account || page === 'account') return <AccountScreen onOpenInvitation={openInvitation} onPrivacy={() => navigate('privacy')} onPreferences={() => navigate('preferences')} onConnected={session => { setAccount(session); navigate('garden'); }} />;
+  if (!account || page === 'account') return <><AccountScreen onOpenInvitation={openInvitation} onPrivacy={() => navigate('privacy')} onPreferences={() => setSignedOutPreferences(true)} onConnected={session => { setAccount(session); navigate('garden'); }} /><PreferencesDrawer visible={signedOutPreferences || page === 'preferences'} onClose={() => { setSignedOutPreferences(false); if (page === 'preferences') navigate('account'); }} /></>;
   return <GardenApp page={page} navigate={navigate} key={account.user.id} account={account} onOpenInvitation={openInvitation} onDisconnected={() => { setAccount(null); navigate('account'); }} />;
 }
 
@@ -152,7 +152,8 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
   const lock = useRef(false);
   const missingPlant = ready && (page.startsWith('edit/') || page.startsWith('plant/')) && !garden.plants.some(p => p.id === page.slice(page.indexOf('/') + 1));
   const modal = ready && !loadFailed && !missingPlant && (page === 'new' || page.startsWith('edit/'));
-  const tab = modal ? 'garden' : page;
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const tab = modal || page === 'preferences' ? 'garden' : page;
   const setModal = (visible: boolean) => navigate(visible ? 'new' : 'garden');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [position, setPosition] = useState<PlantPosition | undefined>();
@@ -474,7 +475,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
     createdAt: garden.plants.find(p => p.id === editingId)?.createdAt ?? new Date().toISOString() });
   const noticeMessage = <ActionFeedback {...notice} onDismiss={() => setNotice('')} />;
   return <SafeAreaView style={styles.safe}><StatusBar barStyle={appearance.darkMode && !appearance.highContrast ? 'light-content' : 'dark-content'} /><View style={styles.shell}>
-    <AppHeader page={page} navigate={navigate} dueCount={due.length} wide={wide && appearance.textScale < 1.5} />
+    <AppHeader page={page} navigate={navigate} dueCount={due.length} wide={wide && appearance.textScale < 1.5} onPreferences={() => setPreferencesOpen(true)} />
     {!modal && !current && noticeMessage}
     <ScrollView key={tab} contentContainerStyle={[styles.content, { maxWidth: contentLimit }, !wide && styles.mobileContent]} style={Platform.OS === 'web' && current ? { display: 'none' } : undefined}
       refreshControl={Platform.OS !== 'web' && tab === 'garden' ? <RefreshControl refreshing={refreshing} enabled={!busy && !scanning && !measuring} onRefresh={() => void loadGarden(true)} tintColor={palette.forest} colors={[palette.forest]} /> : undefined}>
@@ -484,7 +485,6 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
       {tab === 'tasks' && <TasksScreen plants={sortedPlants} disabled={disabled} pendingCare={carePending} onWatered={plant => void recordCare(plant, 'water')} onObserve={(plant, moisture) => void recordCare(plant, moisture)} onOpenPlant={plant => { setSelected(plant.id); }} onAddPlant={() => openAdd()} />}
       {tab === 'home' && <HomeScreen home={garden.home} plants={garden.plants.filter(p => !p.archivedAt)} latitude={garden.city?.latitude} disabled={disabled} onSave={(home, positions, plants) => save(gardenWithHome({ ...garden, plants: [...plants, ...garden.plants.filter(p => p.archivedAt)] }, home, positions))} />}
       {tab === 'caretaker' && <CaretakerScreen session={account} plants={garden.plants.filter(p => !p.archivedAt)} onOpenInvitation={onOpenInvitation} contact={garden.caretaker} disabled={disabled} onSave={caretaker => save({ ...garden, caretaker })} />}
-      {tab === 'preferences' && <PreferencesScreen account={{ email: account.user.email, session: account, disabled: busy || scanning || measuring, onDisconnect: () => void switchAccount(), onRevoked: () => { void (async () => { try { await scheduleQueue.current; await syncReminders([], false); } finally { onDisconnected(); } })().catch(() => {}); } }} />}
       {tab === 'privacy' && <PrivacyScreen onBack={() => navigate('settings')} />}
       {tab === 'settings' && <>
         <Text accessibilityRole="header" style={styles.title}>Mon espace</Text>
@@ -512,6 +512,8 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
       </>}
     </ScrollView>
     {(!wide || appearance.textScale >= 1.5) && !modal && !current && <AppBottomNav page={page} navigate={navigate} dueCount={due.length} />}
+    <PreferencesDrawer visible={preferencesOpen || page === 'preferences'} onClose={() => { setPreferencesOpen(false); if (page === 'preferences') navigate('garden'); }}
+      account={{ email: account.user.email, session: account, disabled: busy || scanning || measuring, onDisconnect: () => void switchAccount(), onRevoked: () => { void (async () => { try { await scheduleQueue.current; await syncReminders([], false); } finally { onDisconnected(); } })().catch(() => {}); } }} />
     <PagePanel dialog visible={modal} animationType="slide" onRequestClose={() => { if (!scanning && !busy && !measuring) setModal(false); }}><SafeAreaView style={styles.safe}><KeyboardAvoidingView style={[styles.shell, { maxWidth: 720 }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView ref={formScroll} contentContainerStyle={[styles.content, !wide && styles.mobileContent]} keyboardShouldPersistTaps="handled">
       <View style={styles.section}><Button title="← Mes plantes" secondary disabled={scanning || busy || measuring} onPress={() => setModal(false)} /><Text style={styles.footnote}>Étape {formStep + 1} sur 3</Text></View>
       <View style={styles.formSteps}>{['La plante', 'Ses besoins', 'Récapitulatif'].map((label, index) => <View key={label} style={[styles.formStep, index === formStep && styles.formStepActive]}><Text style={[styles.formStepText, index === formStep && styles.formStepActiveText]}>{index < formStep ? '✓' : index + 1} · {label}</Text></View>)}</View>

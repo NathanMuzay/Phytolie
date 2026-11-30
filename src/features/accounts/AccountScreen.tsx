@@ -53,7 +53,7 @@ export function AccountScreen({ onConnected, onPreferences, onPrivacy, onOpenInv
       {!!error && !invalidField && <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.error}>{error}</Text>}
       <ActionButton fullWidth pending={busy} title={busy ? mode === 'login' ? 'Connexion en cours…' : 'Création du compte…' : mode === 'login' ? 'Se connecter →' : 'Créer mon compte →'} onPress={() => void submit()} />
       <Text style={styles.session}>Votre session dure jusqu’à 24 h et se ferme en quittant l’application. La récupération du mot de passe par e-mail n’est pas encore disponible.</Text>
-      <View style={styles.footer}><Pressable accessibilityRole="button" onPress={onPreferences} style={styles.accessibility}><Text style={styles.accessibilityText}>Accessibilité et affichage</Text><Text style={styles.small}>Taille du texte, contraste, animations →</Text></Pressable><Text style={styles.small}>Vous avez déjà un carnet local ? Vous pourrez l’importer après connexion dans Mon espace.</Text></View>
+      <View style={styles.footer}><Pressable accessibilityRole="button" onPress={onPreferences} style={styles.accessibility}><Text style={styles.accessibilityText}>Paramètres</Text><Text style={styles.small}>Taille du texte, contraste, animations →</Text></Pressable><Text style={styles.small}>Vous avez déjà un carnet local ? Vous pourrez l’importer après connexion dans Mon espace.</Text></View>
     </View>
   </ScrollView></KeyboardAvoidingView></SafeAreaView>;
 }

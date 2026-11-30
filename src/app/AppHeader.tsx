@@ -1,3 +1,4 @@
+import { ActionButton } from '../shared/ui/ActionButton';
 import { useState } from 'react';
 import { isRunningInExpoGo } from 'expo';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
@@ -11,12 +12,12 @@ function MorePages({ page, navigate, large = false }: { page: Page; navigate: (p
   const styles = useReadableStyles(baseStyles);
   const { settings } = useAccessibility();
   const [open, setOpen] = useState(false);
-  const secondary = ['settings', 'preferences', 'caretaker', 'privacy'].includes(page);
+  const secondary = ['settings', 'caretaker', 'privacy'].includes(page);
   return <>
     <Pressable accessibilityRole="button" accessibilityLabel="Plus de pages" accessibilityState={{ expanded: open, selected: secondary }} onPress={() => setOpen(true)} style={({ pressed }) => [styles.navItem, large && styles.navItemLarge, secondary && styles.active, pressed && styles.pressed]}><Text style={[styles.navText, secondary && styles.selectedText]}>Plus</Text></Pressable>
     <Modal visible={open} transparent animationType={Platform.OS === 'web' || settings.reduceMotion ? 'none' : 'fade'} onRequestClose={() => setOpen(false)}>
       <SafeAreaView style={styles.overlay}><View accessibilityViewIsModal style={styles.menuPanel}><View style={styles.menuHeading}><Text accessibilityRole="header" style={styles.menuTitle}>Votre espace</Text><Pressable accessibilityRole="button" accessibilityLabel="Fermer le menu" onPress={() => setOpen(false)} style={styles.close}><Text style={styles.navText}>Fermer ×</Text></Pressable></View>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.menuContent}>{mainPages.slice(3).map(item => <Pressable key={item.id} accessibilityRole="button" aria-current={page === item.id ? 'page' : undefined} accessibilityState={{ selected: page === item.id }} onPress={() => { setOpen(false); navigate(item.id); }} style={[styles.menuItem, page === item.id && styles.active]}><View style={{ flex: 1, gap: 5 }}><Text style={styles.menuLabel}>{item.label}</Text><Text style={styles.description}>{item.description}</Text></View><Text style={styles.navText}>→</Text></Pressable>)}</ScrollView>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.menuContent}>{mainPages.slice(3).filter(item => item.id !== 'preferences').map(item => <Pressable key={item.id} accessibilityRole="button" aria-current={page === item.id ? 'page' : undefined} accessibilityState={{ selected: page === item.id }} onPress={() => { setOpen(false); navigate(item.id); }} style={[styles.menuItem, page === item.id && styles.active]}><View style={{ flex: 1, gap: 5 }}><Text style={styles.menuLabel}>{item.label}</Text><Text style={styles.description}>{item.description}</Text></View><Text style={styles.navText}>→</Text></Pressable>)}</ScrollView>
       </View></SafeAreaView>
     </Modal>
   </>;
@@ -25,12 +26,12 @@ function PrimaryLinks({ page, navigate, dueCount, large = false }: { page: Page;
   const styles = useReadableStyles(baseStyles);
   return <>{mainPages.slice(0, 3).map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`${item.label}${item.id === 'tasks' && dueCount ? `, ${dueCount} plantes à vérifier` : ''}`} aria-current={activePage(page) === item.id ? 'page' : undefined} accessibilityState={{ selected: activePage(page) === item.id }} onPress={() => navigate(item.id)} style={({ pressed }) => [styles.navItem, large && styles.navItemLarge, activePage(page) === item.id && styles.active, pressed && styles.pressed]}><Text style={[styles.navText, activePage(page) === item.id && styles.selectedText]}>{item.label}</Text>{item.id === 'tasks' && dueCount > 0 && <Text style={styles.badge}>{dueCount}</Text>}</Pressable>)}</>;
 }
-export function AppHeader({ page, navigate, dueCount, wide }: { page: Page; navigate: (page: Page) => void; dueCount: number; wide: boolean }) {
+export function AppHeader({ page, navigate, dueCount, wide, onPreferences }: { onPreferences: () => void; page: Page; navigate: (page: Page) => void; dueCount: number; wide: boolean }) {
   const styles = useReadableStyles(baseStyles);
-  const { settings } = useAccessibility();
   return <View style={[styles.header, wide && styles.headerWide, !wide && Platform.OS !== 'web' && isRunningInExpoGo() && { paddingRight: 72 }]}>
     <Pressable accessibilityRole="link" accessibilityLabel="Phytolie — Retour à mes plantes" onPress={() => navigate('garden')} style={styles.brandLink}><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.65} style={styles.brand}>Phytolie<Text style={styles.brandDot}>.</Text></Text>{wide && <Text style={styles.subtitle}>CULTIVEZ VOTRE QUOTIDIEN</Text>}</Pressable>
-    {wide ? <View style={styles.navigation}><PrimaryLinks page={page} navigate={navigate} dueCount={dueCount} /><MorePages page={page} navigate={navigate} /></View> : settings.textScale < 1.5 && <Text style={styles.mobileSubtitle}>LE CARNET DU VIVANT</Text>}
+    {wide ? <View style={styles.navigation}><PrimaryLinks page={page} navigate={navigate} dueCount={dueCount} /><MorePages page={page} navigate={navigate} /></View> : null}
+    <ActionButton title="Paramètres" secondary onPress={onPreferences} />
   </View>;
 }
 export function AppBottomNav({ page, navigate, dueCount }: { page: Page; navigate: (page: Page) => void; dueCount: number }) {
@@ -41,7 +42,7 @@ export function AppBottomNav({ page, navigate, dueCount }: { page: Page; navigat
   return <View accessibilityLabel="Navigation principale" style={[styles.bottom, large && { flexWrap: 'wrap' }]}><PrimaryLinks page={page} navigate={navigate} dueCount={dueCount} large={large} /><MorePages page={page} navigate={navigate} large={large} /></View>;
 }
 const baseStyles = StyleSheet.create({
-  header: { paddingHorizontal: 20, paddingVertical: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16, backgroundColor: palette.paper, borderBottomWidth: 1, borderColor: palette.line, flexShrink: 0 }, headerWide: { paddingHorizontal: 40, paddingVertical: 18, flexWrap: 'wrap' }, brandLink: { flexShrink: 1, gap: 3 }, brand: { fontFamily: fonts.editorial, fontSize: 32, color: palette.olive, letterSpacing: -1.5 }, brandDot: { color: palette.terracotta }, subtitle: { fontFamily: fonts.annotation, fontSize: 9, letterSpacing: 1.2, color: palette.muted }, mobileSubtitle: { fontFamily: fonts.annotation, fontSize: 9, letterSpacing: .8, color: palette.muted, flexShrink: 1, textAlign: 'right' },
+  header: { paddingHorizontal: 20, paddingVertical: 14, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16, backgroundColor: palette.paper, borderBottomWidth: 1, borderColor: palette.line, flexShrink: 0 }, headerWide: { paddingHorizontal: 40, paddingVertical: 18, flexWrap: 'wrap' }, brandLink: { flexShrink: 1, gap: 3 }, brand: { fontFamily: fonts.editorial, fontSize: 32, color: palette.olive, letterSpacing: -1.5 }, brandDot: { color: palette.terracotta }, subtitle: { fontFamily: fonts.annotation, fontSize: 9, letterSpacing: 1.2, color: palette.muted },
   navigation: { flex: 1, maxWidth: 680, minWidth: 440, flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, navItem: { minHeight: 48, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 12, borderRadius: 12, gap: 6, flexGrow: 1, flexBasis: 0, minWidth: 68 }, active: { backgroundColor: palette.sage, borderBottomWidth: 2, borderColor: palette.olive }, pressed: { opacity: .65 }, navText: { color: palette.muted, fontSize: 13, textAlign: 'center', flexShrink: 1 }, selectedText: { color: palette.ink, fontWeight: '600' }, badge: { fontSize: 10, paddingHorizontal: 6, paddingVertical: 3, backgroundColor: palette.forest, color: palette.surface, borderRadius: 10 },
   navItemLarge: { flexBasis: '40%', minWidth: 0 },
   bottom: { flexDirection: 'row', borderTopWidth: 1, borderColor: palette.line, backgroundColor: palette.surface, padding: 8, gap: 4, flexShrink: 0 },
