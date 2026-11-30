@@ -15,6 +15,9 @@ test('A plan with an outer rectangle and partition produces editable walls and s
   assert.equal(floor.walls.length, 5);
   assert.equal(floor.areas.length, 2);
   assert.ok(floor.areas.every(room => room.width > 4.5 && room.width < 5));
+  const reference = await sharp(Buffer.from(floor.background.split(',')[1], 'base64')).metadata();
+  assert.ok(Math.abs(reference.width / reference.height - floor.width / floor.height) < .01);
+  assert.ok(reference.width < 960);
 });
 
 test('A blank plan or a width without a usable scale is rejected', async () => {
@@ -22,6 +25,18 @@ test('A blank plan or a width without a usable scale is rejected', async () => {
   const image = `data:image/png;base64,${png.toString('base64')}`;
   await assert.rejects(reconstructFloor({ image, widthMeters: 10 }), { status: 422 });
   await assert.rejects(reconstructFloor({ image, widthMeters: 0 }), { status: 400 });
+});
+
+test('Door gaps and light window strokes can close rooms without being exported as walls', async () => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320"><path fill="white" d="M0 0h480v320H0z"/><path fill="none" stroke="black" stroke-width="8" d="M40 40h400v240H40v-85 M40 125V40 M240 40v90 M240 164v116"/><path stroke="#a0a0a0" stroke-width="2" d="M40 125v70"/></svg>';
+  const png = await sharp(Buffer.from(svg)).png().toBuffer();
+  const floor = await reconstructFloor({ image: `data:image/png;base64,${png.toString('base64')}`, widthMeters: 10 });
+  validateHome({ ...newHome(), ...floor });
+  assert.equal(floor.areas.length, 2);
+  const vertical = floor.walls.filter(wall => wall.start.x === wall.end.x);
+  const yInsideBothGaps = floor.height * .45;
+  assert.ok(vertical.some(wall => wall.start.x > 9));
+  assert.ok(vertical.filter(wall => wall.start.x < 6).every(wall => wall.end.y < yInsideBothGaps || wall.start.y > yInsideBothGaps));
 });
 
 test('Positions and estimates resolve their own level and duplicate area IDs are rejected', () => {

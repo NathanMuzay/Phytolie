@@ -280,7 +280,7 @@ function FloorEditor({ session, home, plants, latitude, disabled, onSave, onDirt
     try {
       const geometry = await reconstructPlan(session, importImage, width);
       if (!mounted.current) return;
-      const next = { ...draft, ...geometry, background: undefined, openings: [] };
+      const next = { ...draft, ...geometry, openings: [] };
       validateHome(next);
       const editedPlants = validatePlants();
       const cleared = Object.fromEntries(editedPlants.map(plant => [plant.id, undefined]));
@@ -312,7 +312,7 @@ function FloorEditor({ session, home, plants, latitude, disabled, onSave, onDirt
   return <View style={{ gap: 24 }}>
     <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.subtitle}>Importer le plan de ce niveau</Text>
-      <Text style={styles.body}>Choisissez une image de dessus, puis indiquez la largeur extérieure réelle pour placer les murs à l’échelle. L’image est analysée sur le serveur Phytolie.</Text>
+      <Text style={styles.body}>Choisissez une image de dessus, puis indiquez la largeur extérieure réelle pour placer les murs à l’échelle. L’image est analysée sur le serveur Phytolie et une copie recadrée est conservée pour comparer le tracé.</Text>
       <ActionButton title="Choisir une image du plan" secondary disabled={blocked} onPress={() => void importPlan()} />
       {!!importImage && <>
         <Image source={{ uri: importImage }} resizeMode="contain" accessibilityLabel="Image du plan à analyser" style={{ width: '100%', height: 200 }} />

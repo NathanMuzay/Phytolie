@@ -26,7 +26,7 @@ async function request(path: string, method: string, token?: string, body?: unkn
 export async function authenticate(mode: 'login' | 'register', email: string, password: string): Promise<AccountSession> {
   return request(`/auth/${mode}`, 'POST', undefined, { email, password });
 }
-export async function reconstructPlan(session: AccountSession, image: string, widthMeters: number): Promise<Pick<HomePlan, 'width' | 'height' | 'walls' | 'areas'>> {
+export async function reconstructPlan(session: AccountSession, image: string, widthMeters: number): Promise<Pick<HomePlan, 'width' | 'height' | 'walls' | 'areas' | 'background'>> {
   return request('/floor-plan', 'POST', session.token, { image, widthMeters });
 }
 export async function loadAccountGarden(session: AccountSession): Promise<{ garden: Garden; revision: number }> {

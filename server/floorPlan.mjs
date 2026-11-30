@@ -2,10 +2,10 @@ import sharp from 'sharp';
 import { randomUUID } from 'node:crypto';
 import { HttpError } from './errors.mjs';
 
-function scanWalls(mask, width, height, transpose) {
+function scanWalls(mask, width, height, transpose, minimumFraction = .065) {
   const across = transpose ? height : width;
   const rows = transpose ? width : height;
-  const minimum = Math.max(14, Math.round(Math.min(width, height) * .065));
+  const minimum = Math.max(12, Math.round(Math.min(width, height) * minimumFraction));
   const bands = [];
   let previous = [];
   for (let row = 0; row < rows; row++) {
@@ -34,12 +34,81 @@ function scanWalls(mask, width, height, transpose) {
   return bands.filter(band => band.last > band.first && band.end - band.start >= 3 * (band.last - band.first + 1))
     .map(({ first, last, start, end }) => {
       const center = (first + last + 1) / 2;
+      const samples = [];
+      for (let i = 1; i <= 9; i++) {
+        const along = Math.floor(start + (end - start) * i / 10);
+        let dark = 0;
+        for (let row = first; row <= last; row++) dark += mask[transpose ? along * width + row : row * width + along];
+        if (dark) samples.push(dark);
+      }
+      samples.sort((a, b) => a - b);
       return {
         start: transpose ? { x: center, y: start } : { x: start, y: center },
         end: transpose ? { x: center, y: end } : { x: end, y: center },
-        thickness: last - first + 1,
+        thickness: samples[Math.floor(samples.length / 2)] ?? last - first + 1,
       };
     });
+}
+
+function roomBarriers(segments, pixels, width, height) {
+  const barriers = new Uint8Array(width * height);
+  const tolerance = Math.max(3, Math.round(Math.min(width, height) * .018));
+  const gap = Math.round(Math.min(width, height) * .16);
+  const axes = [true, false].map(horizontal => {
+    const horizontalWalls = segments.filter(wall => (wall.start.y === wall.end.y) === horizontal);
+    const cross = horizontal ? 'y' : 'x';
+    const along = horizontal ? 'x' : 'y';
+    const tracks = [];
+    for (const wall of horizontalWalls.sort((a, b) => b.thickness - a.thickness)) {
+      const coordinate = wall.start[cross];
+      let track = tracks.find(candidate => Math.abs(candidate.coordinate - coordinate) <= tolerance);
+      if (!track) { track = { coordinate, spans: [] }; tracks.push(track); }
+      track.spans.push({ start: wall.start[along], end: wall.end[along], thickness: wall.thickness });
+    }
+    return tracks;
+  });
+  for (const [axis, tracks] of axes.entries()) {
+    const horizontal = axis === 0;
+    const perpendicular = axes[1 - axis];
+    for (const { coordinate, spans } of tracks) {
+      const visibleConnector = (start, end) => {
+        if (end - start > Math.min(width, height) * .4) return false;
+        const across = horizontal ? height : width;
+        for (let row = Math.max(0, Math.round(coordinate) - tolerance); row < Math.min(across, Math.round(coordinate) + tolerance + 1); row++) {
+          let covered = 0;
+          for (let i = start; i < end; i++) if (pixels[horizontal ? row * width + i : i * width + row] < 228) covered++;
+          if (covered >= (end - start) * .68) return true;
+        }
+        return false;
+      };
+      spans.sort((a, b) => a.start - b.start);
+      const connected = [];
+      for (const span of spans) {
+        const last = connected.at(-1);
+        const junctions = last && perpendicular.filter(track => track.coordinate > last.end && track.coordinate < span.start &&
+          track.spans.some(side => Math.abs(side.start - coordinate) <= tolerance * 2 || Math.abs(side.end - coordinate) <= tolerance * 2));
+        if (last && (span.start - last.end <= gap || (!horizontal && junctions.length >= 2) || visibleConnector(last.end, span.start))) last.end = Math.max(last.end, span.end);
+        else connected.push({ ...span });
+      }
+      for (const { start, end, thickness } of connected) {
+        const reach = (edge, direction) => {
+          const stops = perpendicular.filter(track => (track.coordinate - edge) * direction > 0 && Math.abs(track.coordinate - edge) <= gap &&
+            track.spans.some(span => span.start - tolerance <= coordinate && span.end + tolerance >= coordinate));
+          return stops.length ? (direction < 0 ? Math.max : Math.min)(...stops.map(track => track.coordinate)) : edge;
+        };
+        const from = Math.max(0, Math.floor(reach(start, -1) - tolerance));
+        const to = Math.min(horizontal ? width : height, Math.ceil(reach(end, 1) + tolerance));
+        const half = Math.max(tolerance, Math.min(10, Math.ceil(thickness / 2)));
+        const low = Math.max(0, Math.round(coordinate) - half);
+        const high = Math.min(horizontal ? height : width, Math.round(coordinate) + half + 1);
+        for (let row = low; row < high; row++) {
+          if (horizontal) barriers.fill(1, row * width + from, row * width + to);
+          else for (let i = from; i < to; i++) barriers[i * width + row] = 1;
+        }
+      }
+    }
+  }
+  return barriers;
 }
 
 function enclosedRooms(mask, width, height) {
@@ -81,29 +150,36 @@ export async function reconstructFloor(input) {
   } catch { throw new HttpError(422, 'Cette image ne peut pas être lue. Essayez une autre exportation du plan.'); }
   const { width, height } = raster.info;
   const mask = Uint8Array.from(raster.data, value => value < 95 ? 1 : 0);
-  const segments = [...scanWalls(mask, width, height, false), ...scanWalls(mask, width, height, true)];
+  const horizontal = scanWalls(mask, width, height, false);
+  const vertical = scanWalls(mask, width, height, true);
+  const bottomOfWalls = Math.max(0, ...vertical.map(wall => wall.end.y));
+  const margin = Math.round(height * .02);
+  const candidates = horizontal.filter(wall => !vertical.length || wall.start.y <= bottomOfWalls + margin);
+  const segments = [...candidates, ...vertical];
   if (segments.length < 2 || segments.length > 200) throw new HttpError(422, 'Les murs ne sont pas assez distincts. Importez une vue de dessus nette, avec des murs foncés sur fond clair.');
   const x0 = Math.min(...segments.map(w => w.start.x)), x1 = Math.max(...segments.map(w => w.end.x));
   const y0 = Math.min(...segments.map(w => w.start.y)), y1 = Math.max(...segments.map(w => w.end.y));
   const scale = widthMeters / (x1 - x0);
   const depth = (y1 - y0) * scale;
   if (!Number.isFinite(depth) || depth < 1 || depth > 100) throw new HttpError(422, 'La profondeur calculée sort des limites du plan. Vérifiez la largeur donnée et le cadrage.');
-  // Flood-fill only the detected walls, so symbols and dimensions do not create rooms.
-  const barriers = new Uint8Array(mask.length);
-  for (const wall of segments) {
-    const horizontal = wall.start.y === wall.end.y;
-    const x = horizontal ? wall.start.x : Math.floor(wall.start.x - wall.thickness / 2);
-    const y = horizontal ? Math.floor(wall.start.y - wall.thickness / 2) : wall.start.y;
-    const right = horizontal ? wall.end.x : x + wall.thickness;
-    const bottom = horizontal ? y + wall.thickness : wall.end.y;
-    for (let row = y; row < bottom; row++) barriers.fill(1, row * width + x, row * width + right);
-  }
+  // Close door-sized interruptions for room inference only. Keep the wall openings
+  // in the editable geometry. Use lighter strokes here to include window edges.
+  const softMask = Uint8Array.from(raster.data, value => value < 172 ? 1 : 0);
+  const lighter = [...scanWalls(softMask, width, height, false, .045), ...scanWalls(softMask, width, height, true, .045)]
+    .sort((a, b) => (b.end.x - b.start.x + b.end.y - b.start.y) - (a.end.x - a.start.x + a.end.y - a.start.y))
+    .slice(0, 300);
+  const barriers = roomBarriers([...segments, ...lighter], raster.data, width, height);
   const point = p => ({ x: (p.x - x0) * scale, y: (p.y - y0) * scale });
   const walls = segments.map(w => ({ id: randomUUID(), start: point(w.start), end: point(w.end), thickness: Math.min(1, Math.max(.05, w.thickness * scale)) }));
   const areas = enclosedRooms(barriers, width, height)
-    .filter(r => r.x >= x0 && r.y >= y0 && r.x + r.width <= x1 && r.y + r.height <= y1 && r.width * scale >= .5 && r.height * scale >= .5)
+    .filter(r => r.x >= x0 && r.y >= y0 && r.x + r.width <= x1 && r.y + r.height <= y1 &&
+      Math.min(r.width, r.height) * scale >= .75)
     .filter((r, i, all) => !all.some((s, j) => j !== i && r.x < s.x + s.width && s.x < r.x + r.width && r.y < s.y + s.height && s.y < r.y + r.height))
     .slice(0, 60)
     .map((r, i) => ({ id: randomUUID(), name: `Pièce ${i + 1}`, kind: 'room', ...point(r), width: r.width * scale, height: r.height * scale, windows: [], shade: 'none' }));
-  return { width: widthMeters, height: depth, walls, areas };
+  const left = Math.floor(x0), top = Math.floor(y0);
+  const reference = await sharp(raster.data, { raw: { width, height, channels: raster.info.channels } })
+    .extract({ left, top, width: Math.ceil(x1) - left, height: Math.ceil(y1) - top })
+    .png({ palette: true, colours: 128 }).toBuffer();
+  return { width: widthMeters, height: depth, walls, areas, background: `data:image/png;base64,${reference.toString('base64')}` };
 }

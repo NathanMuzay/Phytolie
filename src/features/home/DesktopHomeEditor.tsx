@@ -50,6 +50,7 @@ export function DesktopHomeEditor({ initial, plants, onApply, onClose }: { initi
   const latestSnapshot = useRef(snapshot);
   const [tool, setTool] = useState<Tool>('select');
   const [selected, setSelected] = useState('');
+  const [layer, setLayer] = useState<'overlay' | 'source' | 'drawing'>('overlay');
   const [snap, setSnap] = useState(true), [grid, setGrid] = useState(true);
   const [preview, setPreview] = useState<EditorSnapshot>();
   const [view, setView] = useState({ x: -1, y: -1, width: initial.home.width+2, height: initial.home.height+2 });
@@ -233,7 +234,9 @@ export function DesktopHomeEditor({ initial, plants, onApply, onClose }: { initi
   const number = (value: string) => value.trim() ? Number(value.replace(',', '.')) : NaN;
   const handleSize = view.width/120;
   const nodes: React.ReactNode[] = [];
-  if (home.background) nodes.push(svg('image', { key: 'background', href: home.background, x: 0, y: 0, width: home.width, height: home.height, opacity: .35, preserveAspectRatio: 'none', pointerEvents: 'none' }));
+  const sourceOnly = layer === 'source' && !!home.background;
+  const reference = home.background && svg('image', { key: 'background', href: home.background, x: 0, y: 0, width: home.width, height: home.height, opacity: sourceOnly ? 1 : .58, preserveAspectRatio: 'none', pointerEvents: 'none' });
+  if (reference && layer !== 'drawing') nodes.push(reference);
   if (grid) {
     nodes.push(svg('defs', { key: 'griddef' }, svg('pattern', { id: 'editor-grid', width: 1, height: 1, patternUnits: 'userSpaceOnUse' }, svg('path', { d: 'M 1 0 L 0 0 0 1', fill: 'none', stroke: colors.line, strokeWidth: .02 }))));
     nodes.push(svg('rect', { key: 'grid', x: 0, y: 0, width: home.width, height: home.height, fill: 'url(#editor-grid)', pointerEvents: 'none' }));
@@ -246,8 +249,9 @@ export function DesktopHomeEditor({ initial, plants, onApply, onClose }: { initi
   nodes.push(svg('text', { key: 'north', x: home.width-.45, y: .6, fontSize: .3, fill: colors.olive, transform: `rotate(${-home.northAngle} ${home.width-.45} .6)`, pointerEvents: 'none' }, '↑ N'));
   nodes.push(svg('rect', { key: 'bounds', x: 0, y: 0, width: home.width, height: home.height, fill: 'none', stroke: colors.line, strokeWidth: .04, strokeDasharray: '.2 .2', pointerEvents: 'none' }));
   for (const a of home.areas) {
+    const activeArea = selected === `area:${a.id}`;
     nodes.push(svg('g', { key: `area-${a.id}`, 'data-key': `area:${a.id}` },
-      svg('rect', { x: a.x, y: a.y, width: a.width, height: a.height, fill: a.kind === 'garden' ? colors.sage : colors.surface, fillOpacity: .65, stroke: selected === `area:${a.id}` ? colors.terracotta : colors.olive, strokeWidth: .09 }),
+      svg('rect', { x: a.x, y: a.y, width: a.width, height: a.height, fill: colors.sage, fillOpacity: activeArea ? .44 : .18, stroke: activeArea ? colors.terracotta : colors.olive, strokeWidth: activeArea ? .07 : .035, strokeDasharray: activeArea ? undefined : '.13 .11' }),
       svg('text', { x: a.x+.15, y: a.y+.4, fill: colors.ink, fontSize: .25, pointerEvents: 'none' }, a.name),
       svg('text', { x: a.x+.15, y: a.y+.72, fill: colors.muted, fontSize: .18, pointerEvents: 'none' }, `${(a.width*a.height).toFixed(1)} m² · ${a.width.toFixed(1)} × ${a.height.toFixed(1)} m`)));
     for (const w of a.windows) {
@@ -279,7 +283,11 @@ export function DesktopHomeEditor({ initial, plants, onApply, onClose }: { initi
     <View style={styles.toolbar}>{tools.map(([value, title]) => <EditorButton key={value} title={title} selected={tool === value} disabled={saving} onPress={() => { drag.current = null; setPreview(undefined); setTool(value); setError(''); }} />)}<EditorButton title="↶ Annuler" disabled={!undo.current.length || saving} onPress={() => step('undo')} /><EditorButton title="↷ Rétablir" disabled={!redo.current.length || saving} onPress={() => step('redo')} /></View>
     <View style={[styles.workspace, { flexDirection: screenWidth >= 900 ? 'row' : 'column' }]}>
       <View style={styles.canvasPanel}><View style={styles.viewTools}><EditorButton title="−" disabled={saving} onPress={() => zoom(1.25)} /><EditorButton title="＋" disabled={saving} onPress={() => zoom(.8)} /><EditorButton title="Cadrer le plan" disabled={saving} onPress={() => setView({ x: -1, y: -1, width: home.width+2, height: home.height+2 })} /><Text style={styles.hint}>Grille 1 m</Text><Switch accessibilityLabel="Afficher la grille" value={grid} onValueChange={setGrid} /><Text style={styles.hint}>Aimant 10 cm</Text><Switch accessibilityLabel="Alignement sur dix centimètres" value={snap} onValueChange={setSnap} /></View>
-        <View style={styles.canvas}>{svg('svg', { viewBox: `${view.x} ${view.y} ${view.width} ${view.height}`, role: 'img', 'aria-label': 'Éditeur du plan de maison', tabIndex: 0, onPointerDown: pointerDown, onPointerMove: pointerMove, onPointerUp: pointerUp, onPointerCancel: () => { drag.current = null; setPreview(undefined); }, onLostPointerCapture: () => { drag.current = null; setPreview(undefined); }, onWheel: (e: React.WheelEvent) => { if (e.ctrlKey || e.metaKey) return; zoom(e.deltaY > 0 ? 1.08 : .92); }, style: { width: '100%', height: '100%', minHeight: 350, display: 'block', touchAction: 'none', userSelect: 'none', cursor: tool === 'pan' ? 'grab' : tool === 'select' ? 'default' : 'crosshair' } }, ...nodes)}</View><Text style={styles.hint}>{instructions}</Text><Text style={styles.hint}>Étage {home.floor} · Mois étudié : {home.month} · Latitude : {home.latitude == null ? 'non renseignée' : `${home.latitude}°`}</Text>
+        {!!home.background && <View style={styles.viewTools}>
+          {([['overlay', 'Superposition'], ['source', 'Image seule'], ['drawing', 'Tracé seul']] as const).map(([mode, label]) =>
+            <EditorButton key={mode} title={label} selected={layer === mode} onPress={() => setLayer(mode)} />)}
+        </View>}
+        <View style={styles.canvas}>{svg('svg', { viewBox: `${view.x} ${view.y} ${view.width} ${view.height}`, role: 'img', 'aria-label': 'Éditeur du plan de maison', tabIndex: 0, onPointerDown: sourceOnly ? undefined : pointerDown, onPointerMove: sourceOnly ? undefined : pointerMove, onPointerUp: sourceOnly ? undefined : pointerUp, onPointerCancel: () => { drag.current = null; setPreview(undefined); }, onLostPointerCapture: () => { drag.current = null; setPreview(undefined); }, onWheel: (e: React.WheelEvent) => { if (e.ctrlKey || e.metaKey) return; zoom(e.deltaY > 0 ? 1.08 : .92); }, style: { width: '100%', height: '100%', minHeight: 350, display: 'block', touchAction: 'none', userSelect: 'none', cursor: tool === 'pan' ? 'grab' : tool === 'select' ? 'default' : 'crosshair' } }, ...(sourceOnly ? [reference] : nodes))}</View><Text style={styles.hint}>{instructions}</Text><Text style={styles.hint}>Étage {home.floor} · Mois étudié : {home.month} · Latitude : {home.latitude == null ? 'non renseignée' : `${home.latitude}°`}</Text>
       </View>
       <ScrollView style={[styles.inspector, screenWidth < 900 && { maxHeight: 260, width: '100%' }]} contentContainerStyle={{ gap: 14, padding: 20 }} keyboardShouldPersistTaps="handled">
         <Text style={styles.heading}>{area ? 'Pièce / jardin' : wall ? wall.control ? 'Mur arrondi' : 'Mur droit' : opening ? opening.kind === 'door' ? 'Porte' : 'Fenêtre' : windowItem ? 'Fenêtre extérieure' : 'Propriétés du plan'}</Text>

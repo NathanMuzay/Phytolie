@@ -79,7 +79,7 @@ export const dataUses: DataUse[] = [
     purpose: 'Placer vos plantes et estimer la lumière selon les pièces et ouvertures déclarées.',
     data: 'Image de plan importée ; dimensions du logement ; noms, formes, positions et dimensions des pièces et jardins ; murs, portes et fenêtres ; orientation, étage, mois et latitude ; ombrage, obstacles et filtres ; position et hauteur d’une plante, besoin lumineux choisi.',
     required: 'Facultatives pour utiliser le carnet. Une estimation solaire nécessite les renseignements correspondants, dont les fenêtres et la latitude. Aucun relevé automatique du domicile n’est réalisé.',
-    recipients: 'Votre appareil et l’API Phytolie. L’image est transmise à l’API Phytolie pour détecter les murs lors d’un import automatique. Cette analyse ne fait pas intervenir de service externe. L’image source n’est pas enregistrée par cet import. Les calculs de lumière sont réalisés dans l’application. Le plan complet, les coordonnées des plantes sur ce plan et la note personnelle de référent sont exclus de la collection transmise à un invité.',
+    recipients: 'Votre appareil et l’API Phytolie. L’image est transmise à l’API Phytolie pour détecter les murs lors d’un import automatique. Cette analyse ne fait pas intervenir de service externe. Une version recadrée de l’image est enregistrée avec le plan pour permettre la comparaison avec le tracé. Les calculs de lumière sont réalisés dans l’application. Le plan complet, les coordonnées des plantes sur ce plan et la note personnelle de référent sont exclus de la collection transmise à un invité.',
     retention: collectionRetention, basis: 'service',
   },
   {
