@@ -2,8 +2,9 @@ import { useState, type ReactNode } from 'react';
 import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useAccessibility } from '../../shared/accessibility/AccessibilityProvider';
 import { plantDisplayName, daysUntil, type Caretaker, type Plant } from '../../shared/model';
+import { DisclosureMark } from '../../shared/ui/DisclosureMark';
 import { ActionButton } from '../../shared/ui/ActionButton';
-import { fonts, palette, useReadableStyles } from '../../shared/ui/theme';
+import { fonts, palette, space, useReadableStyles } from '../../shared/ui/theme';
 import { ExposureDetails } from '../home/HomeScreen';
 import { estimatePlacement, type HomePlan } from '../home/home';
 import { LightSummary } from '../light/LightMeasure';
@@ -40,7 +41,7 @@ function DetailSection({ title, summary, children }: { title: string; summary: s
     <Pressable accessibilityRole="button" accessibilityLabel={title} aria-expanded={expanded} accessibilityState={{ expanded }} onPress={() => setExpanded(value => !value)}
       style={({ pressed }) => [styles.disclosure, pressed && { opacity: .65 }]}>
       <View style={styles.disclosureCopy}><Text style={styles.disclosureTitle}>{title}</Text><Text style={styles.small}>{summary}</Text></View>
-      <Text accessible={false} style={styles.disclosureMark}>{expanded ? '−' : '+'}</Text>
+      <DisclosureMark expanded={expanded} style={styles.disclosureMark} />
     </Pressable>
     {expanded && <View style={styles.disclosureContent}>{children}</View>}
   </View>;
@@ -76,7 +77,7 @@ export function PlantDetailScreen({ plant, home, caretaker, disabled, pendingCar
     {plant.archivedAt && <View style={styles.note}><Text style={styles.body}>Plante archivée le {fullDate(plant.archivedAt)}. Historique conservé ; soins, rappels et accès des invités suspendus.</Text><ActionButton title="Restaurer cette plante" disabled={disabled} onPress={onArchive} /></View>}
     {!twoColumns && identity}
     <View style={[styles.hero, twoColumns && styles.heroWide]}>
-      <View style={[styles.photoPanel, twoColumns && styles.photoWide]}><PlantVisual plant={plant} style={{ height: twoColumns ? 330 : 200, aspectRatio: undefined }} /><Text style={styles.photoLabel}>{photoLabel}</Text></View>
+      <View style={[styles.photoPanel, twoColumns && styles.photoWide]}><PlantVisual plant={plant} reveal style={{ height: twoColumns ? 330 : 200, aspectRatio: undefined }} /><Text style={styles.photoLabel}>{photoLabel}</Text></View>
       <View style={[styles.heroCopy, twoColumns && styles.heroCopyWide]}>
         {twoColumns && identity}
         <View style={styles.nextCare}>{!plant.archivedAt && <>
@@ -94,8 +95,8 @@ export function PlantDetailScreen({ plant, home, caretaker, disabled, pendingCar
     </View>
     <View style={styles.stats}>
       {[
-        ['Hauteur', `${plant.height} cm`], ['Diamètre du pot', `${plant.pot} cm`], ['Température', `${plant.temperature} °C`],
-      ].map(([label, value]) => <View key={label} style={[styles.stat, settings.textScale >= 1.5 && { minWidth: 180 }]}><Text style={styles.small}>{label}</Text><Text style={styles.statValue}>{value}</Text></View>)}
+        ['Hauteur', plant.height, 'cm'], ['Diamètre du pot', plant.pot, 'cm'], ['Température', plant.temperature, '°C'],
+      ].map(([label, value, unit]) => <View key={label} style={[styles.stat, settings.textScale >= 1.5 && { minWidth: 180 }]}><Text style={styles.small}>{label}</Text><Text style={styles.statValue}>{Number(value).toLocaleString('fr-FR')} <Text style={styles.statUnit}>{unit}</Text></Text></View>)}
     </View>
     <View style={[styles.detailsLayout, twoColumns && styles.detailsWide]}>
       <View style={[styles.essentials, twoColumns && styles.essentialsWide]}>
@@ -154,7 +155,7 @@ const baseStyles = StyleSheet.create({
   identity: { gap: 10 }, roomChip: { alignSelf: 'flex-start', backgroundColor: palette.sage, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 20 }, roomText: { color: palette.olive, fontSize: 12 }, title: { fontFamily: fonts.editorial, color: palette.ink, fontSize: 40, lineHeight: 46, letterSpacing: -1.2 }, species: { fontSize: 15, fontStyle: 'italic', color: palette.muted, lineHeight: 22 },
   hero: { overflow: 'hidden', backgroundColor: palette.surface, borderRadius: 22, borderWidth: 1, borderColor: palette.line }, heroWide: { flexDirection: 'row', alignItems: 'stretch' }, photoPanel: { backgroundColor: palette.paper, justifyContent: 'center' }, photoWide: { flex: .9, minWidth: 0, padding: 20 }, photoLabel: { fontSize: 10, lineHeight: 16, textAlign: 'center', color: palette.muted, padding: 12 }, heroCopy: { padding: 20, gap: 18 }, heroCopyWide: { flex: 1.2, minWidth: 0, padding: 28, gap: 22 },
   nextCare: { gap: 10 }, careHeading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }, eyebrow: { fontSize: 10, letterSpacing: 1.1, color: palette.olive, fontFamily: fonts.annotation }, status: { backgroundColor: palette.sage, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, color: palette.olive, fontSize: 11 }, statusDue: { backgroundColor: palette.terracotta, color: palette.onTerracotta }, careDate: { fontFamily: fonts.editorial, fontSize: 28, lineHeight: 34, color: palette.ink }, body: { color: palette.muted, fontSize: 14, lineHeight: 22 }, dose: { fontSize: 13, lineHeight: 21, color: palette.olive, fontWeight: '600' }, small: { fontSize: 12, lineHeight: 19, color: palette.muted }, actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  stats: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, stat: { flexBasis: '25%', flexGrow: 1, minWidth: 80, padding: 16, gap: 6, borderRadius: 14, backgroundColor: palette.sage }, statValue: { fontFamily: fonts.editorial, fontSize: 24, color: palette.ink },
+  stats: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, stat: { flexBasis: '25%', flexGrow: 1, minWidth: 80, padding: space.lg, gap: space.xs, borderRadius: 14, backgroundColor: palette.sage }, statValue: { textAlign: 'right', fontVariant: ['tabular-nums'], fontSize: 24, color: palette.ink }, statUnit: { fontSize: 14, color: palette.muted },
   detailsLayout: { gap: 24 }, detailsWide: { flexDirection: 'row', alignItems: 'flex-start' }, essentials: { backgroundColor: palette.surface, padding: 24, borderWidth: 1, borderColor: palette.line, borderRadius: 18, gap: 18 }, essentialsWide: { width: 320 }, sectionTitle: { fontFamily: fonts.editorial, fontSize: 26, color: palette.ink }, fact: { gap: 5 }, factValue: { color: palette.ink, fontSize: 14, lineHeight: 22 },
   sections: { flex: 1, minWidth: 0, gap: 12 }, detailSection: { backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.line, borderRadius: 16, overflow: 'hidden' }, disclosure: { minHeight: 80, flexDirection: 'row', alignItems: 'center', padding: 20, gap: 16 }, disclosureCopy: { flex: 1, minWidth: 0, gap: 6 }, disclosureTitle: { color: palette.ink, fontSize: 16, fontWeight: '600', lineHeight: 23 }, disclosureMark: { fontSize: 23, color: palette.olive }, disclosureContent: { padding: 20, paddingTop: 0, gap: 16 }, detailHeading: { color: palette.ink, fontSize: 14, lineHeight: 22, fontWeight: '600' }, note: { padding: 16, gap: 10, backgroundColor: palette.paper, borderRadius: 12 },
   historyRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12, borderTopWidth: 1, borderColor: palette.line }, historyDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: palette.olive }, historyCopy: { flex: 1, minWidth: 0, gap: 3 }, historyCheck: { fontSize: 18, color: palette.olive },

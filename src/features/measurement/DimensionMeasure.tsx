@@ -122,5 +122,5 @@ const baseStyles = StyleSheet.create({
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, option: { padding: 10, borderRadius: 10, backgroundColor: palette.paper, borderWidth: 1, borderColor: palette.line },
   selected: { borderColor: palette.olive, backgroundColor: palette.sage }, optionText: { color: palette.olive, fontSize: 12 },
   photo: { height: 360, backgroundColor: palette.sage, overflow: 'hidden' }, dot: { position: 'absolute', width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: palette.surface },
-  dotText: { color: palette.surface, fontSize: 11, fontWeight: '700' }, error: { color: '#A33827', lineHeight: 21 },
+  dotText: { color: palette.surface, fontSize: 11, fontWeight: '700' }, error: { color: palette.danger, lineHeight: 21 },
 });

@@ -19,6 +19,11 @@ export function PreferencesScreen({ account }: { account?: { email: string; disa
     </View>}
     <Text style={styles.body}>Vos préférences s’appliquent à toutes les pages et sont conservées sur cet appareil.</Text>
     <View style={styles.card}>
+      <Text accessibilityRole="header" style={styles.heading}>Apparence</Text>
+      <View style={styles.setting}><Text style={[styles.body, { flex: 1 }]}>Mode sombre</Text><Switch accessibilityLabel="Mode sombre" value={settings.darkMode} disabled={!ready} onValueChange={darkMode => update({ darkMode })} trackColor={{ false: colors.line, true: colors.olive }} /></View>
+      {settings.highContrast && <Text style={styles.hint}>Le contraste renforcé utilise sa propre palette.</Text>}
+    </View>
+    <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.heading}>Taille du texte</Text>
       <View style={styles.options}>{TEXT_SCALES.map(textScale => <Pressable key={textScale} accessibilityRole="button" accessibilityLabel={`Taille du texte ${Math.round(textScale * 100)} pour cent`} aria-pressed={settings.textScale === textScale} accessibilityState={{ selected: settings.textScale === textScale, disabled: !ready }} disabled={!ready} onPress={() => update({ textScale })} style={[styles.button, settings.textScale === textScale && styles.selected]}><Text style={[styles.buttonText, settings.textScale === textScale && { color: colors.ink }]}>{settings.textScale === textScale ? '✓ ' : ''}{Math.round(textScale * 100)} %</Text></Pressable>)}</View>
     </View>

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
 import { ActionButton } from '../../shared/ui/ActionButton';
 import { palette, useReadableStyles, useThemePalette } from '../../shared/ui/theme';
 import { searchBotanicalSpecies } from './botanicalNames';
@@ -8,12 +8,15 @@ export function SpeciesField({ value, onChange, disabled = false, error }: { err
   const styles = useReadableStyles(baseStyles);
   const colors = useThemePalette();
   const [searching, setSearching] = useState(false);
+  const input = useRef<TextInputInstance>(null);
+  useEffect(() => { if (error) input.current?.focus(); }, [error]);
   const suggestions = searching && !disabled ? searchBotanicalSpecies(value) : [];
   const label = 'Espèce (obligatoire)';
 
   return <View style={styles.field}>
     <Text style={styles.label}>{label}</Text>
     <TextInput
+      ref={input}
       accessibilityLabel={label}
       aria-invalid={!!error}
       editable={!disabled}

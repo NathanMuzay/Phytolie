@@ -4,11 +4,12 @@ export type AccessibilitySettings = {
   simpleFont: boolean;
   spaciousText: boolean;
   reduceMotion: boolean;
+  darkMode: boolean;
 };
 export const ACCESSIBILITY_KEY = 'phytolie.accessibility.v1';
 export const TEXT_SCALES = [1, 1.15, 1.3, 1.5, 1.75, 2];
 export const defaultAccessibility: AccessibilitySettings = {
-  textScale: 1, highContrast: false, simpleFont: false, spaciousText: false, reduceMotion: false,
+  textScale: 1, highContrast: false, simpleFont: false, spaciousText: false, reduceMotion: false, darkMode: false,
 };
 export function parseAccessibility(raw: string | null, defaults = defaultAccessibility): AccessibilitySettings {
   if (!raw) return { ...defaults };
@@ -21,6 +22,7 @@ export function parseAccessibility(raw: string | null, defaults = defaultAccessi
       simpleFont: typeof value.simpleFont === 'boolean' ? value.simpleFont : defaults.simpleFont,
       spaciousText: typeof value.spaciousText === 'boolean' ? value.spaciousText : defaults.spaciousText,
       reduceMotion: typeof value.reduceMotion === 'boolean' ? value.reduceMotion : defaults.reduceMotion,
+      darkMode: typeof value.darkMode === 'boolean' ? value.darkMode : defaults.darkMode,
     };
   } catch { return { ...defaults }; }
 }

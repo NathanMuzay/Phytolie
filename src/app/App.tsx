@@ -29,7 +29,7 @@ import { validSubstrate, type SubstrateSelection } from '../features/plants/subs
 import { recordSubstrateChange, setArchived } from '../features/plants/careRecords';
 import { PlantDetailScreen } from '../features/plants/PlantDetailScreen';
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, KeyboardAvoidingView, Linking, Modal, Platform, RefreshControl, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
+import { AppState, KeyboardAvoidingView, Linking, Modal, Platform, RefreshControl, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import { File, Paths } from 'expo-file-system';
@@ -50,6 +50,7 @@ const dateLabel = (date: Date) => date.toLocaleDateString('fr-FR', { day: 'numer
 const initialForm = { name: '', species: '', room: 'Salon', interval: '7', height: '30', width: '', pot: '14', temperature: '20', soil: 'Terreau universel', caretaker: '', photo: '', photoMode: 'botanical' as PhotoMode, photoFit: 'contain' as PhotoFit, botanicalImage: undefined as BotanicalImage | undefined, repotDate: '', waterAmount: '175', wateringAdvice: '', identificationConfidence: '', identificationSource: '', family: '', description: '' };
 type Form = typeof initialForm;
 type FormField = Exclude<keyof Form, 'botanicalImage'>;
+type InvalidField = FormField | 'lastWatered' | 'depth' | 'substrate';
 
 function PagePanel({ visible, children, onRequestClose, animationType, dialog }: React.ComponentProps<typeof Modal> & { dialog?: boolean }) {
   const { settings } = useAccessibility();
@@ -61,7 +62,9 @@ function PagePanel({ visible, children, onRequestClose, animationType, dialog }:
 function Field({ label, value, onChange, numeric = false, placeholder = '', error, disabled = false }: { error?: string; disabled?: boolean; label: string; value: string; onChange: (v: string) => void; numeric?: boolean; placeholder?: string }) {
   const palette = useThemePalette();
   const styles = useReadableStyles(baseStyles);
-  return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} aria-invalid={!!error} editable={!disabled} value={value} onChangeText={onChange} keyboardType={numeric ? 'numeric' : 'default'} placeholder={placeholder} placeholderTextColor={palette.muted} style={[styles.input, !!error && styles.invalidInput]} maxLength={numeric ? 7 : 100} />{!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}</View>;
+  const input = useRef<TextInputInstance>(null);
+  useEffect(() => { if (error) input.current?.focus(); }, [error]);
+  return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput ref={input} accessibilityLabel={label} aria-invalid={!!error} editable={!disabled} value={value} onChangeText={onChange} keyboardType={numeric ? 'numeric' : 'default'} placeholder={placeholder} placeholderTextColor={palette.muted} style={[styles.input, !!error && styles.invalidInput]} maxLength={numeric ? 7 : 100} />{!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}</View>;
 }
 
 export default function App() {
@@ -106,7 +109,7 @@ function AppContent() {
   }, [account, navigate, invitation]);
   if (invitation !== null) return <GuestCareScreen key={invitation} invitation={invitation} onExit={exitInvitation} />;
   if (!account && page === 'privacy') return <SafeAreaView style={{ flex: 1, backgroundColor: colors.paper }}><ScrollView contentContainerStyle={{ padding: 24, gap: 24, width: '100%', maxWidth: 980, alignSelf: 'center' }}><PrivacyScreen onBack={() => navigate('account')} backLabel="Connexion" /></ScrollView></SafeAreaView>;
-  if (!account && page === 'preferences') return <SafeAreaView style={{ flex: 1 }}><ScrollView contentContainerStyle={{ padding: 24, gap: 24 }}><PreferencesScreen /><Button title="Retour à la connexion" onPress={() => navigate('account')} /></ScrollView></SafeAreaView>;
+  if (!account && page === 'preferences') return <SafeAreaView style={{ flex: 1, backgroundColor: colors.paper }}><ScrollView contentContainerStyle={{ padding: 24, gap: 24 }}><PreferencesScreen /><Button title="Retour à la connexion" onPress={() => navigate('account')} /></ScrollView></SafeAreaView>;
   if (!account || page === 'account') return <AccountScreen onOpenInvitation={openInvitation} onPrivacy={() => navigate('privacy')} onPreferences={() => navigate('preferences')} onConnected={session => { setAccount(session); navigate('garden'); }} />;
   return <GardenApp page={page} navigate={navigate} key={account.user.id} account={account} onOpenInvitation={openInvitation} onDisconnected={() => { setAccount(null); navigate('account'); }} />;
 }
@@ -154,7 +157,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
   const [position, setPosition] = useState<PlantPosition | undefined>();
   const [form, setForm] = useState<Form>(initialForm);
   const [error, setFormError] = useState('');
-  const [invalidField, setInvalidField] = useState<'species' | 'width' | 'lastWatered' | 'repotDate'>();
+  const [invalidField, setInvalidField] = useState<InvalidField>();
   function setError(message: string, field?: typeof invalidField) { setFormError(message); setInvalidField(field); }
   const [formStep, setFormStep] = useState(0);
   const formScroll = useRef<ScrollViewInstance>(null);
@@ -348,7 +351,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
     setScanStatus('Saisissez l’espèce dans le champ « Espèce ». La photo et le surnom sont conservés.');
   }
   function updateForm(key: FormField, value: string) {
-    if (key === invalidField) setError('');
+    if (key === invalidField && (!irrigation.automatic || (key !== 'interval' && key !== 'waterAmount'))) setError('');
     if (['height', 'width', 'pot'].includes(key)) setMeasurement(undefined);
     setForm(previous => {
       const next = { ...previous, [key]: value };
@@ -361,19 +364,37 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
       return next;
     });
   }
-  function moveForm(step: number) {
-    if (step > formStep) {
-      if (formStep === 0 && !hasPlantSpecies(form.species)) { setError('Renseignez l’espèce de votre plante pour continuer.', 'species'); return; }
-      if (formStep === 1) {
-        if (substrateDetails && !validSubstrate(substrateDetails)) { setError('Renseignez le nom et la composition du substrat réellement utilisé.'); return; }
-        const interval = Number(form.interval), height = Number(form.height), pot = Number(form.pot), temperature = Number(form.temperature), amount = Number(form.waterAmount);
-        if (!Number.isInteger(interval) || interval < 1 || interval > 90 || !Number.isFinite(height) || height <= 0 || !Number.isFinite(pot) || pot <= 0 || pot > 100 || !Number.isFinite(irrigation.depth) || irrigation.depth <= 0 || irrigation.depth > 100 || !form.temperature.trim() || !Number.isFinite(temperature) || temperature < -10 || temperature > 50 || !Number.isFinite(amount) || amount < 0 || amount > 5000) { setError('Vérifiez les dimensions, la température et les réglages d’arrosage avant de continuer.'); return; }
-        if (form.width.trim() && (!Number.isFinite(Number(form.width)) || Number(form.width) < 1 || Number(form.width) > 1000)) { setError('Indiquez une largeur entre 1 et 1 000 cm.', 'width'); return; }
-        if (!editingId && lastWateredInput) {
-          const date = new Date(`${lastWateredInput}T00:00:00`);
-          if (!/^\d{4}-\d{2}-\d{2}$/.test(lastWateredInput) || !Number.isFinite(+date) || +date > Date.now() || `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` !== lastWateredInput) { setError('Indiquez une date passée valide au format AAAA-MM-JJ.', 'lastWatered'); return; }
-        }
+  function validateNeeds() {
+    const interval = Number(form.interval), height = Number(form.height), pot = Number(form.pot);
+    const temperature = Number(form.temperature), waterAmount = Number(form.waterAmount);
+    const width = Number(form.width), depth = irrigation.depth;
+    const initialWatered = !editingId && lastWateredInput ? new Date(`${lastWateredInput}T00:00:00`) : null;
+    if (!Number.isInteger(interval) || interval < 1 || interval > 90) return { field: 'interval', message: 'Indiquez un nombre entier entre 1 et 90 jours.' } as const;
+    if (!Number.isFinite(waterAmount) || waterAmount < 0 || waterAmount > 5000) return { field: 'waterAmount', message: 'Indiquez une dose entre 0 et 5 000 ml.' } as const;
+    if (!Number.isFinite(height) || height <= 0) return { field: 'height', message: 'Indiquez une hauteur supérieure à 0 cm.' } as const;
+    if (form.width.trim() && (!Number.isFinite(width) || width < 1 || width > 1000)) return { field: 'width', message: 'Indiquez une largeur entre 1 et 1 000 cm.' } as const;
+    if (!Number.isFinite(pot) || pot <= 0 || pot > 100) return { field: 'pot', message: 'Indiquez un diamètre supérieur à 0 et inférieur ou égal à 100 cm.' } as const;
+    if (!form.temperature.trim() || !Number.isFinite(temperature) || temperature < -10 || temperature > 50) return { field: 'temperature', message: 'Indiquez une température entre −10 et 50 °C.' } as const;
+    if (!Number.isFinite(depth) || depth <= 0 || depth > 100) return { field: 'depth', message: 'Indiquez une profondeur supérieure à 0 et inférieure ou égale à 100 cm.' } as const;
+    if (substrateDetails && !validSubstrate(substrateDetails)) return { field: 'substrate', message: 'Renseignez le nom et la composition du substrat réellement utilisé.' } as const;
+    if (initialWatered) {
+      const year = initialWatered.getFullYear();
+      const month = String(initialWatered.getMonth() + 1).padStart(2, '0');
+      const day = String(initialWatered.getDate()).padStart(2, '0');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(lastWateredInput) || `${year}-${month}-${day}` !== lastWateredInput || +initialWatered > Date.now()) {
+        return { field: 'lastWatered', message: 'Indiquez une date passée valide au format AAAA-MM-JJ.' } as const;
       }
+    }
+    return { interval, height, pot, temperature, waterAmount, initialWatered };
+  }
+  function moveForm(step: number) {
+    if (step > formStep && formStep === 0 && !hasPlantSpecies(form.species)) {
+      setError('Renseignez l’espèce de votre plante pour continuer.', 'species');
+      return;
+    }
+    if (step > formStep && formStep === 1) {
+      const needs = validateNeeds();
+      if (needs.field) { setError(needs.message, needs.field); return; }
     }
     setError(''); setFormStep(step);
   }
@@ -381,18 +402,14 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
     const existing = editingId ? garden.plants.find(p => p.id === editingId) : undefined;
     if (editingId && !existing) { setError("Cette plante n’existe plus."); return; }
     if (position && !validPosition(position, garden.home)) { setError('L’emplacement choisi n’est plus valide. Replacez la plante sur le plan.'); return; }
-    if (!hasPlantSpecies(form.species)) { setError('Renseignez l’espèce de votre plante.'); return; }
-    if (!Number.isFinite(irrigation.depth) || irrigation.depth <= 0 || irrigation.depth > 100 || Number(form.pot) > 100) { setError('Diamètre et profondeur du pot : entre 1 et 100 cm.'); return; }
-    const initialWatered = !editingId && lastWateredInput ? new Date(`${lastWateredInput}T00:00:00`) : null;
-    if (initialWatered && (!/^\d{4}-\d{2}-\d{2}$/.test(lastWateredInput) || !Number.isFinite(+initialWatered) || `${initialWatered.getFullYear()}-${String(initialWatered.getMonth() + 1).padStart(2, '0')}-${String(initialWatered.getDate()).padStart(2, '0')}` !== lastWateredInput || +initialWatered > Date.now())) { setError('Dernier arrosage : une date passée valide au format AAAA-MM-JJ.'); return; }
-    const interval = Number(form.interval), height = Number(form.height), pot = Number(form.pot), temperature = Number(form.temperature), waterAmount = Number(form.waterAmount);
-    if (!Number.isInteger(interval) || interval < 1 || interval > 90 || !Number.isFinite(height) || height <= 0 || !Number.isFinite(pot) || pot <= 0 || !form.temperature.trim() || !Number.isFinite(temperature) || temperature < -10 || temperature > 50 || !Number.isFinite(waterAmount) || waterAmount < 0 || waterAmount > 5000) { setError('Vérifiez les valeurs : fréquence de 1 à 90 jours, dimensions positives, température de −10 à 50 °C et quantité de 0 à 5 000 ml.'); return; }
-    if (form.width.trim() && (!Number.isFinite(Number(form.width)) || Number(form.width) < 1 || Number(form.width) > 1000)) { setError('Largeur de la plante : entre 1 et 1 000 cm.'); return; }
+    if (!hasPlantSpecies(form.species)) { setFormStep(0); setError('Renseignez l’espèce de votre plante.', 'species'); return; }
+    const needs = validateNeeds();
+    if (needs.field) { setFormStep(1); setError(needs.message, needs.field); return; }
+    const { interval, height, pot, temperature, waterAmount, initialWatered } = needs;
     const repot = form.repotDate ? new Date(`${form.repotDate}T12:00:00`) : new Date(new Date().setFullYear(new Date().getFullYear() + 1));
     if (form.repotDate && (!/^\d{4}-\d{2}-\d{2}$/.test(form.repotDate) || !Number.isFinite(+repot) || repot.toISOString().slice(0, 10) !== form.repotDate)) { setError('Indiquez une date valide au format AAAA-MM-JJ.', 'repotDate'); return; }
     let plant: Plant = { ...existing, ...form, substrateDetails, position, lightReading, width: form.width.trim() ? Number(form.width) : undefined, measurement, irrigation, id: existing?.id ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`, name: form.name.trim(), species: form.species.trim(), room: form.room.trim() || 'Appartement', interval, height, pot, temperature, waterAmount, identificationConfidence: form.identificationConfidence ? Number(form.identificationConfidence) : undefined, lastWatered: existing?.lastWatered ?? initialWatered?.toISOString() ?? null, createdAt: existing?.createdAt ?? new Date().toISOString(), repotDate: repot.toISOString(), history: existing?.history ?? (initialWatered ? [initialWatered.toISOString()] : []) };
     try {
-      if (substrateDetails && !validSubstrate(substrateDetails)) throw new Error('Renseignez le nom et la composition du substrat.');
       if (existing) plant = recordSubstrateChange(existing, plant);
     } catch (error) { setError(error instanceof Error ? error.message : 'Substrat invalide.'); return; }
     if (await save({ ...garden, plants: existing ? garden.plants.map(p => p.id === existing.id ? plant : p) : [...garden.plants, plant] })) { setModal(false); setNotice(existing ? 'Fiche modifiée. Historique des arrosages conservé.' : initialWatered ? 'Plante ajoutée avec son dernier arrosage connu.' : 'Plante ajoutée. Aucun arrosage n’est enregistré pour le moment.', 'success'); }
@@ -455,7 +472,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
     lastWatered: editingId ? garden.plants.find(p => p.id === editingId)?.lastWatered ?? null : lastWateredInput && /^\d{4}-\d{2}-\d{2}$/.test(lastWateredInput) ? `${lastWateredInput}T00:00:00` : null,
     createdAt: garden.plants.find(p => p.id === editingId)?.createdAt ?? new Date().toISOString() });
   const noticeMessage = <ActionFeedback {...notice} onDismiss={() => setNotice('')} />;
-  return <SafeAreaView style={styles.safe}><StatusBar barStyle="dark-content" /><View style={styles.shell}>
+  return <SafeAreaView style={styles.safe}><StatusBar barStyle={appearance.darkMode && !appearance.highContrast ? 'light-content' : 'dark-content'} /><View style={styles.shell}>
     <AppHeader page={page} navigate={navigate} dueCount={due.length} wide={wide && appearance.textScale < 1.5} />
     {!modal && !current && noticeMessage}
     <ScrollView key={tab} contentContainerStyle={[styles.content, { maxWidth: contentLimit }, !wide && styles.mobileContent]} style={Platform.OS === 'web' && current ? { display: 'none' } : undefined}
@@ -532,8 +549,8 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
         const estimate = estimatePlacement(garden.home!, next, form.species);
         if (area) { setForm(f => ({ ...f, room: area.name })); setIrrigation(c => ({ ...c, location: area.kind === 'garden' ? 'outdoor' : 'indoor', exposure: estimate?.hours != null ? estimate.exposure : c.exposure })); }
       }} /> : <Text style={styles.footnote}>Créez votre plan dans « Ma maison » pour placer cette plante et estimer sa lumière.</Text>}
-      {([{ key: 'interval', label: 'Fréquence manuelle (jours, utilisée si calcul désactivé)', numeric: true }, { key: 'waterAmount', label: 'Dose manuelle (ml, utilisée si calcul désactivé)', numeric: true }, { key: 'height', label: 'Hauteur de la plante (cm)', numeric: true }, { key: 'width', label: 'Largeur de la plante (cm, facultatif)', numeric: true }, { key: 'pot', label: 'Diamètre du pot (cm)', numeric: true }, { key: 'temperature', label: 'Température de la pièce ou de repli météo (°C)', numeric: true }, { key: 'soil', label: 'Terreau conseillé / notes (rétention réelle choisie ci-dessus)' }] as { key: FormField; label: string; placeholder?: string; numeric?: boolean }[]).filter(f => !irrigation.automatic || !['interval', 'waterAmount'].includes(f.key)).map(f => <Field key={f.key} label={f.label} placeholder={f.placeholder} numeric={f.numeric} error={invalidField === f.key ? error : undefined} value={form[f.key]} onChange={value => updateForm(f.key, value)} />)}
-      <View style={styles.task}><Text style={styles.sectionTitle}>Adapter l’arrosage</Text><View style={styles.section}><Text style={styles.body}>Calcul automatique</Text><Switch accessibilityLabel="Calcul automatique de l’arrosage" value={irrigation.automatic} onValueChange={automatic => setIrrigation(c => ({ ...c, automatic }))} /></View><Field label="Profondeur utile du pot (cm)" numeric value={Number.isNaN(irrigation.depth) ? '' : String(irrigation.depth)} onChange={value => setIrrigation(c => ({ ...c, depth: value ? Number(value) : NaN }))} />
+      {([{ key: 'interval', label: 'Fréquence manuelle (jours, utilisée si calcul désactivé)', numeric: true }, { key: 'waterAmount', label: 'Dose manuelle (ml, utilisée si calcul désactivé)', numeric: true }, { key: 'height', label: 'Hauteur de la plante (cm)', numeric: true }, { key: 'width', label: 'Largeur de la plante (cm, facultatif)', numeric: true }, { key: 'pot', label: 'Diamètre du pot (cm)', numeric: true }, { key: 'temperature', label: 'Température de la pièce ou de repli météo (°C)', numeric: true }, { key: 'soil', label: 'Terreau conseillé / notes (rétention réelle choisie ci-dessus)' }] as { key: FormField; label: string; placeholder?: string; numeric?: boolean }[]).filter(f => !irrigation.automatic || invalidField === f.key || !['interval', 'waterAmount'].includes(f.key)).map(f => <Field key={f.key} label={f.label} placeholder={f.placeholder} numeric={f.numeric} error={invalidField === f.key ? error : undefined} value={form[f.key]} onChange={value => updateForm(f.key, value)} />)}
+      <View style={styles.task}><Text style={styles.sectionTitle}>Adapter l’arrosage</Text><View style={styles.section}><Text style={styles.body}>Calcul automatique</Text><Switch accessibilityLabel="Calcul automatique de l’arrosage" value={irrigation.automatic} onValueChange={automatic => setIrrigation(c => ({ ...c, automatic }))} /></View><Field label="Profondeur utile du pot (cm)" numeric value={Number.isNaN(irrigation.depth) ? '' : String(irrigation.depth)} error={invalidField === 'depth' ? error : undefined} onChange={value => { setIrrigation(c => ({ ...c, depth: value ? Number(value) : NaN })); if (invalidField === 'depth') setError(''); }} />
       {([
         ['material', 'Matériau du pot', [['plastic', 'Plastique / émaillé'], ['terracotta', 'Terre cuite']]],
         ['drainage', 'Trous de drainage', [['yes', 'Oui'], ['no', 'Non'], ['unknown', 'À vérifier']]],
@@ -541,7 +558,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
         ['exposure', 'Exposition', [['shade', 'Faible lumière'], ['indirect', 'Lumière indirecte'], ['sun', 'Soleil direct']]],
         ['season', 'Cycle actuel de la plante', [['growing', 'Croissance'], ['rest', 'Repos végétatif']]],
       ] as const).map(([key, label, options]) => <View key={key} style={styles.field}><Text style={styles.label}>{label}</Text><View style={[styles.row, { flexWrap: 'wrap' }]}>{options.map(([value, title]) => <Button key={value} title={`${irrigation[key] === value ? '✓ ' : ''}${title}`} selected={irrigation[key] === value} onPress={() => setIrrigation(c => ({ ...c, [key]: value }))} />)}</View>{key === 'exposure' && <LightMeasure key={editingId ?? 'new'} reading={lightReading} room={form.room} active={modal} disabled={disabled} onChange={setLightReading} />}</View>)}
-      <SubstratePicker value={substrateDetails} fallbackType={irrigation.substrate} disabled={disabled} onChange={value => { setSubstrateDetails(value); setIrrigation(previous => ({ ...previous, substrate: value.type })); }} />
+      <SubstratePicker value={substrateDetails} fallbackType={irrigation.substrate} error={invalidField === 'substrate' ? error : undefined} disabled={disabled} onChange={value => { if (invalidField === 'substrate') setError(''); setSubstrateDetails(value); setIrrigation(previous => ({ ...previous, substrate: value.type })); }} />
       {!editingId && <Field label="Dernier arrosage connu (AAAA-MM-JJ, facultatif)" value={lastWateredInput} error={invalidField === 'lastWatered' ? error : undefined} onChange={value => { setLastWateredInput(value); if (invalidField === 'lastWatered') setError(''); }} />}
       <Text style={styles.body}>{preview.instruction}</Text><Text style={styles.body}>Prochaine vérification : {Number.isFinite(+preview.nextCheck) ? dateLabel(preview.nextCheck) : 'date à corriger'}</Text>{preview.reasons.map(reason => <Text key={reason} style={styles.footnote}>{reason}</Text>)}<Text style={styles.footnote}>Le cycle est choisi selon la plante, sans supposer l’hémisphère. Sans capteur, l’humidité doit être vérifiée sur la fiche. Les dimensions décrivent le pot intérieur, pas le cache-pot.</Text></View>
       </>}
@@ -581,12 +598,12 @@ const baseStyles = StyleSheet.create({
   body: { fontSize: 15, lineHeight: 23, color: palette.muted },
   section: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
   sectionTitle: { fontFamily: fonts.editorial, fontSize: 28, color: palette.ink, fontWeight: '400' },
-  footnote: { color: palette.muted, fontSize: 12, lineHeight: 19 }, task: { borderLeftWidth: 4, borderLeftColor: palette.terracotta, padding: 22, borderRadius: 14, backgroundColor: palette.surface, gap: 15, borderWidth: 1, borderColor: palette.line },
+  footnote: { color: palette.muted, fontSize: 12, lineHeight: 19 }, task: { padding: 24, borderRadius: 14, backgroundColor: palette.surface, gap: 15, borderWidth: 1, borderColor: palette.line },
   field: { gap: 8 }, label: { fontSize: 13, color: palette.olive, fontWeight: '600' },
-  input: { backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.line, borderRadius: 10, padding: 14, fontSize: 16, color: palette.ink },
+  input: { backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.line, borderRadius: 10, paddingHorizontal: 16, paddingVertical: 12, minHeight: 48, fontSize: 16, color: palette.ink },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   error: { color: palette.danger, lineHeight: 21 }, invalidInput: { borderColor: palette.danger },
-  dialogBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 12, backgroundColor: 'rgba(12, 30, 20, .4)' },
-  dialog: { width: '100%', maxWidth: 740, height: '100%', maxHeight: 900, borderRadius: 18, overflow: 'hidden' },
+  dialogBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 12, backgroundColor: 'rgba(12, 30, 20, .55)' },
+  dialog: { width: '100%', maxWidth: 740, height: '100%', maxHeight: 900, borderRadius: 18, overflow: 'hidden', boxShadow: '0px 2px 8px rgba(12, 30, 20, .12), 0px 12px 32px rgba(12, 30, 20, .16)' },
   scanStatus: { padding: 15, backgroundColor: palette.sage, borderRadius: 10, color: palette.ink, lineHeight: 21 },
 });

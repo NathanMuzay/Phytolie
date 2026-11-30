@@ -11,7 +11,7 @@ export function ActionButton({ title, onPress, secondary = false, disabled = fal
   const neutral = secondary || selected !== undefined;
   return <Pressable accessibilityRole="button" aria-pressed={selected} accessibilityState={{ disabled: blocked, busy: pending, selected, expanded }} disabled={blocked} onPress={onPress}
     style={({ pressed }) => [styles.button, neutral && styles.secondary, selected && styles.selected, danger && styles.danger, fullWidth && styles.fullWidth, (pressed || (disabled && !pending)) && styles.dimmed]}>
-    {pending && <ActivityIndicator size="small" color={neutral ? colors.ink : colors.surface} />}
+    {pending && <ActivityIndicator size="small" color={neutral && !danger ? colors.ink : colors.onTerracotta} />}
     <Text style={[styles.text, neutral && styles.secondaryText, selected && styles.selectedText, danger && styles.dangerText]}>{title}</Text>
   </Pressable>;
 }

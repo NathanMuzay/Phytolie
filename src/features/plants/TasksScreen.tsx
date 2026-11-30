@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useAccessibility } from '../../shared/accessibility/AccessibilityProvider';
+import { DisclosureMark } from '../../shared/ui/DisclosureMark';
 import { PlantVisual } from './PlantVisual';
 import { plantDisplayName, daysUntil, dueDate, type Plant } from '../../shared/model';
 import { wateringPlan } from './irrigation';
@@ -49,7 +50,7 @@ function CareCard({ plant, disabled, pending, onWatered, onObserve, onOpenPlant 
       <Action title={pending === 'moist' ? 'Enregistrement…' : 'Terreau encore humide'} pending={pending === 'moist'} secondary disabled={disabled} onPress={() => onObserve(plant, 'moist')} />
     </View>
     <Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={`${expanded ? 'Masquer' : 'Afficher'} les conseils pour ${plantDisplayName(plant)}`} onPress={() => setExpanded(value => !value)} style={styles.disclosure}>
-      <Text style={styles.disclosureText}>{expanded ? 'Masquer les conseils' : 'Conseils et détails'}</Text><Text style={styles.disclosureText}>{expanded ? '−' : '+'}</Text>
+      <Text style={styles.disclosureText}>{expanded ? 'Masquer les conseils' : 'Conseils et détails'}</Text><DisclosureMark expanded={expanded} style={styles.disclosureText} />
     </Pressable>
     {expanded && <View style={styles.details}>
       <Text style={styles.small}>{plan.instruction}</Text>
@@ -145,13 +146,13 @@ const baseStyles = StyleSheet.create({
   plantCopy: { flex: 1, minWidth: 0, gap: 4, alignSelf: 'stretch' }, badgeRow: { flexDirection: 'row', flexWrap: 'wrap' },
   badge: { color: palette.olive, fontSize: 11, fontWeight: '600', paddingHorizontal: 10, paddingVertical: 5, backgroundColor: palette.paper, borderRadius: 8 },
   overdueBadge: { borderLeftWidth: 3, borderColor: palette.terracotta },
-  plantLink: { minHeight: 44, justifyContent: 'center' }, plantName: { fontFamily: fonts.editorial, fontSize: 27, color: palette.ink }, arrow: { fontSize: 18, color: palette.olive },
+  plantLink: { minHeight: 48, justifyContent: 'center' }, plantName: { fontFamily: fonts.editorial, fontSize: 27, color: palette.ink }, arrow: { fontSize: 18, color: palette.olive },
   small: { fontSize: 12, lineHeight: 19, color: palette.muted },
   careHint: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 18, padding: 16, borderRadius: 12, backgroundColor: palette.paper },
   hintCopy: { flexGrow: 1, flexShrink: 1, gap: 4 }, hintTitle: { fontSize: 14, fontWeight: '600', lineHeight: 21, color: palette.ink },
   dose: { gap: 4, alignItems: 'flex-end' }, doseNumber: { fontFamily: fonts.editorial, fontSize: 25, color: palette.olive }, doseUnit: { fontSize: 14 }, doseCaption: { fontSize: 10, color: palette.muted },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  disclosure: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, minHeight: 44, paddingTop: 10, borderTopWidth: 1, borderColor: palette.line },
+  disclosure: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, minHeight: 48, paddingTop: 10, borderTopWidth: 1, borderColor: palette.line },
   disclosureText: { fontSize: 12, color: palette.olive, flexShrink: 1 }, details: { gap: 12 },
   agendaPanel: { backgroundColor: palette.surface, borderRadius: 18, borderWidth: 1, borderColor: palette.line, padding: 20, gap: 14 },
   agendaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 12, paddingVertical: 14, borderTopWidth: 1, borderColor: palette.line, minHeight: 64 },

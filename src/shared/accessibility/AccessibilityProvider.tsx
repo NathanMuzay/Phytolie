@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Platform } from 'react-native';
-import { palette } from '../ui/appearance';
+import { palette, darkPalette } from '../ui/appearance';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ACCESSIBILITY_KEY, defaultAccessibility, parseAccessibility, type AccessibilitySettings } from './accessibility';
 
@@ -40,8 +40,9 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     const sheet = document.createElement('style');
-    const highlight = settings.highContrast ? '#000000' : palette.forest;
+    const highlight = settings.highContrast ? '#000000' : settings.darkMode ? darkPalette.olive : palette.forest;
     sheet.textContent = `
+      :root { color-scheme: ${settings.darkMode && !settings.highContrast ? 'dark' : 'light'}; }
       @media (hover: hover) and (pointer: fine) {
         :is(button, a, [role="button"], [role="link"], [role="tab"], [role="switch"]):not([aria-disabled="true"]):not(:disabled):hover {
           cursor: pointer;
@@ -58,6 +59,6 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
       ${settings.reduceMotion ? '*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }' : ''}`;
     document.head.appendChild(sheet);
     return () => sheet.remove();
-  }, [settings.highContrast, settings.reduceMotion]);
+  }, [settings.highContrast, settings.reduceMotion, settings.darkMode]);
   return <Context.Provider value={{ settings, ready, error, update, reset: () => update(defaultAccessibility) }}>{children}</Context.Provider>;
 }

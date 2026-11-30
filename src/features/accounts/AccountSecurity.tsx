@@ -29,7 +29,7 @@ export function AccountSecurity({ session, disabled, onRevoked }: { session: Acc
       <TextInput accessibilityLabel={label} value={value} onChangeText={setter} autoComplete={autoComplete} secureTextEntry autoCapitalize="none" autoCorrect={false} maxLength={128} editable={!busy && !disabled} style={{ borderWidth: 1, borderColor: colors.line, borderRadius: 10, padding: 14, color: colors.ink }} />
     </View>)}
     <Text style={{ color: colors.muted }}>Changer le mot de passe ferme toutes les sessions. Vous devrez vous reconnecter sur chaque appareil.</Text>
-    {!!error && <Text accessibilityRole="alert" style={{ color: '#A33827' }}>{error}</Text>}
+    {!!error && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{error}</Text>}
     {(['Changer le mot de passe', 'Déconnecter tous les appareils'] as const).map((label, index) => <Pressable key={label} accessibilityRole="button" disabled={busy || disabled} accessibilityState={{ disabled: busy || disabled }} onPress={() => void submit(index === 1)} style={{ minHeight: 48, padding: 14, borderWidth: 1, borderColor: colors.olive, borderRadius: 10, opacity: busy || disabled ? .5 : 1 }}><Text style={{ color: colors.olive }}>{busy ? 'Veuillez patienter…' : label}</Text></Pressable>)}
   </View>;
 }
