@@ -21,14 +21,13 @@ export function PlantVisual({ plant, style, reveal = false }: {
   const animate = reveal && !settings.reduceMotion;
   const progress = useRef(new Animated.Value(0)).current;
   const [frameWidth, setFrameWidth] = useState(0);
-  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
-    if (!animate) { if (loaded) progress.setValue(1); return; }
-    if (!frameWidth || !loaded) return;
-    const wipe = Animated.timing(progress, { toValue: 1, duration: 180, useNativeDriver: Platform.OS !== 'web' });
+    if (!animate) { if (reveal) progress.setValue(1); return; }
+    if (!frameWidth) return;
+    const wipe = Animated.timing(progress, { toValue: 1, duration: 320, useNativeDriver: Platform.OS !== 'web' });
     wipe.start();
     return () => wipe.stop();
-  }, [animate, frameWidth, loaded, progress]);
+  }, [animate, frameWidth, progress, reveal]);
   const personal = preferredPhotoMode(plant) === 'personal';
   const botanical = botanicalFor(plant.species);
   const [failedUrl, setFailedUrl] = useState('');
@@ -39,11 +38,10 @@ export function PlantVisual({ plant, style, reveal = false }: {
       source={remote ? { uri: reference.url } : usePhoto ? { uri: plant.photo } : images[botanical.key]}
       resizeMode={usePhoto ? plant.photoFit ?? 'contain' : 'contain'}
       accessibilityLabel={usePhoto ? `Photo personnelle : ${plant.species}` : botanicalLabel(plant)}
-      onLoadEnd={reveal ? () => setLoaded(true) : undefined}
       onError={() => { if (remote) setFailedUrl(reference.url); }}
-      style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }, animate && { transform: [{ scale: progress.interpolate({ inputRange: [0, 1], outputRange: [1.035, 1] }) }] }]}
+      style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }, animate && { transform: [{ scale: progress.interpolate({ inputRange: [0, 1], outputRange: [1.075, 1] }) }] }]}
     />
-    {animate && <Animated.View pointerEvents="none" aria-hidden style={[StyleSheet.absoluteFill, styles.revealMask, {
+    {animate && <Animated.View testID="plant-photo-reveal" pointerEvents="none" aria-hidden style={[StyleSheet.absoluteFill, styles.revealMask, {
       transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [0, frameWidth] }) }],
     }]} />}
     </View>

@@ -13,6 +13,7 @@ import { CaretakerScreen } from '../features/caretakers/CaretakerScreen';
 import { usePage } from './usePage';
 import { AppHeader, AppBottomNav } from './AppHeader';
 import { CollectionScreen } from '../features/plants/CollectionScreen';
+import { PanelEntrance } from '../shared/ui/PanelEntrance';
 import { ActionFeedback } from '../shared/ui/ActionFeedback';
 import { ActionButton as Button } from '../shared/ui/ActionButton';
 import { type Page } from './navigation';
@@ -54,9 +55,9 @@ type InvalidField = FormField | 'lastWatered' | 'depth' | 'substrate';
 
 function PagePanel({ visible, children, onRequestClose, animationType, dialog }: React.ComponentProps<typeof Modal> & { dialog?: boolean }) {
   const { settings } = useAccessibility();
-  if (Platform.OS !== 'web') return <Modal visible={visible} onRequestClose={onRequestClose} animationType={settings.reduceMotion ? 'none' : animationType}><SafeAreaProvider>{children}</SafeAreaProvider></Modal>;
-  if (dialog) return <Modal visible={visible} transparent animationType="none" onRequestClose={onRequestClose}><View style={baseStyles.dialogBackdrop}><View accessibilityViewIsModal aria-label="Fiche de plante" style={baseStyles.dialog}>{children}</View></View></Modal>;
-  return visible ? <View style={{ flex: 1 }}>{children}</View> : null;
+  if (Platform.OS !== 'web') return <Modal visible={visible} onRequestClose={onRequestClose} animationType={settings.reduceMotion ? 'none' : animationType}><SafeAreaProvider>{dialog ? children : visible && <PanelEntrance>{children}</PanelEntrance>}</SafeAreaProvider></Modal>;
+  if (dialog) return <Modal visible={visible} transparent animationType="none" onRequestClose={onRequestClose}><View style={baseStyles.dialogBackdrop}><View accessibilityViewIsModal aria-label="Fiche de plante" style={baseStyles.dialog}>{visible && <PanelEntrance>{children}</PanelEntrance>}</View></View></Modal>;
+  return visible ? <PanelEntrance>{children}</PanelEntrance> : null;
 }
 
 function Field({ label, value, onChange, numeric = false, placeholder = '', error, disabled = false }: { error?: string; disabled?: boolean; label: string; value: string; onChange: (v: string) => void; numeric?: boolean; placeholder?: string }) {
@@ -573,7 +574,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
       {!!error && !invalidField && <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.error}>{error}</Text>}
       <View style={styles.formActions}>{formStep > 0 && <Button title="← Précédent" secondary disabled={disabled} onPress={() => moveForm(formStep - 1)} />}{formStep < 2 ? <Button title={formStep === 0 ? 'Continuer : ses besoins →' : 'Vérifier ma fiche →'} disabled={disabled} onPress={() => moveForm(formStep + 1)} /> : <Button pending={busy} title={busy ? 'Enregistrement…' : editingId ? 'Enregistrer les modifications' : 'Ajouter la plante'} onPress={() => void addPlant()} disabled={disabled} />}</View>
     </ScrollView></KeyboardAvoidingView></SafeAreaView></PagePanel>
-    <PagePanel visible={!!current && !modal} animationType="fade" onRequestClose={() => setSelected(null)}><SafeAreaView style={styles.safe}>
+    <PagePanel visible={!!current && !modal} animationType="none" onRequestClose={() => setSelected(null)}><SafeAreaView style={styles.safe}>
       {noticeMessage}
       <ScrollView key={current?.id} contentContainerStyle={[styles.content, !wide && styles.mobileContent, { maxWidth: 1200 }]}>
         {current && <PlantDetailScreen key={current.id} plant={current} home={garden.home} caretaker={garden.caretaker} disabled={disabled}
