@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -e
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+
+if ! command -v npm >/dev/null 2>&1 && command -v npm.cmd >/dev/null 2>&1; then
+  exec cmd.exe //d //c npm.cmd run dev
+fi
+
+exec npm run dev

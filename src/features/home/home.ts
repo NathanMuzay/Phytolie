@@ -1,34 +1,49 @@
 export type Exposure = 'shade' | 'indirect' | 'sun';
 export type HomeWindow = { id: string; wall: 'top' | 'right' | 'bottom' | 'left'; offset: number; width: number; sill: number; height: number; filtered: boolean; obstruction: 'none' | 'partial' | 'blocked' };
 export type HomeArea = { id: string; name: string; kind: 'room' | 'garden'; x: number; y: number; width: number; height: number; windows: HomeWindow[]; shade: 'none' | 'partial' | 'blocked' };
-export type HomeWall = { id: string; start: { x: number; y: number }; end: { x: number; y: number }; control?: { x: number; y: number }; thickness: number };
+export type HomeWall = { id: string; start: { x: number; y: number }; end: { x: number; y: number }; control?: { x: number; y: number }; thickness: number; exterior?: boolean };
 export type HomeOpening = { id: string; kind: 'door' | 'window'; areaId?: string; side?: HomeWindow['wall']; wallId?: string; offset: number; width: number; reversed: boolean; outward: boolean };
-export type HomePlan = { version: 1; width: number; height: number; northAngle: number; floor: number; month: number; latitude?: number; background?: string; areas: HomeArea[]; walls?: HomeWall[]; openings?: HomeOpening[]; levels?: HomePlan[] };
+export type HomePlan = { version: 1; width: number; height: number; northAngle: number; floor: number; month: number; latitude?: number; background?: string; areas: HomeArea[]; walls?: HomeWall[]; openings?: HomeOpening[]; levels?: HomePlan[]; dwelling?: 'house' | 'apartment' };
 export type PlantPosition = { areaId: string; x: number; y: number; height: number; preference?: Exposure };
 export const exposureLabels: Record<Exposure, string> = { shade: 'Ombre / faible lumière', indirect: 'Lumière indirecte', sun: 'Soleil direct' };
 export const newHome = (): HomePlan => ({ version: 1, width: 20, height: 15, northAngle: 0, floor: 0, month: new Date().getMonth() + 1, areas: [] });
 const number = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 export function inside(area: HomeArea, point: { x: number; y: number }) { return point.x >= area.x && point.y >= area.y && point.x <= area.x + area.width && point.y <= area.y + area.height; }
 export function homeLevels(home: HomePlan): HomePlan[] {
-  const { levels, ...main } = home;
+  const { levels, dwelling: _dwelling, ...main } = home;
   return [main, ...(levels ?? [])];
 }
 export function levelForPosition(home: HomePlan, position: PlantPosition): HomePlan | undefined {
   return homeLevels(home).find(level => level.areas.some(area => area.id === position.areaId && inside(area, position)));
 }
 export const levelLabel = (floor: number) => floor === 0 ? 'Rez-de-chaussée' : floor < 0 ? `Sous-sol ${Math.abs(floor)}` : `Étage ${floor}`;
+export function luxPoints(home: HomePlan) {
+  return home.areas.flatMap(area => {
+    const points = [{ x: area.x + area.width / 2, y: area.y + area.height / 2, id: area.id + ':center', label: area.kind === 'garden' ? 'Zone extérieure' : 'Centre de la pièce', room: area.name }];
+    for (const window of area.windows.filter(window => window.obstruction !== 'blocked')) {
+      const horizontal = window.wall === 'top' || window.wall === 'bottom';
+      const inset = Math.min(.75, (horizontal ? area.height : area.width) * .3);
+      const x = horizontal ? area.x + window.offset : window.wall === 'left' ? area.x + inset : area.x + area.width - inset;
+      const y = !horizontal ? area.y + window.offset : window.wall === 'top' ? area.y + inset : area.y + area.height - inset;
+      if (points.every(point => Math.hypot(point.x - x, point.y - y) >= .4)) points.push({ x, y, id: area.id + ':' + window.id, label: 'Près de la fenêtre', room: area.name });
+    }
+    return points;
+  });
+}
 export function validPosition(p: PlantPosition, home?: HomePlan): boolean {
   return !!p && typeof p.areaId === 'string' && number(p.x, 0, 100) && number(p.y, 0, 100) && number(p.height, 0, 5) && (p.preference == null || ['shade', 'indirect', 'sun'].includes(p.preference)) && !!home && !!levelForPosition(home, p);
 }
 export function validateHome(home: HomePlan): void {
   validateLevel(home);
+  if (home.dwelling != null && !['house', 'apartment'].includes(home.dwelling)) throw new Error('Type de logement invalide.');
+  if (home.dwelling === 'apartment' && home.levels?.length) throw new Error('Un appartement occupe un seul niveau dans le plan.');
   if (home.levels == null) return;
   if (!Array.isArray(home.levels) || home.levels.length > 11) throw new Error('Un logement peut contenir jusqu’à 12 niveaux.');
   const floors = new Set([home.floor]);
   const areas = new Set(home.areas.map(area => area.id));
   for (const level of home.levels) {
     validateLevel(level);
-    if (level.levels != null || floors.has(level.floor)) throw new Error('Les numéros des niveaux doivent être distincts.');
+    if (level.levels != null || level.dwelling != null || floors.has(level.floor)) throw new Error('Les numéros des niveaux doivent être distincts.');
     floors.add(level.floor);
     for (const area of level.areas) {
       if (areas.has(area.id)) throw new Error('Deux pièces partagent le même identifiant.');
@@ -58,7 +73,7 @@ function validateLevel(home: HomePlan): void {
   const wallIds = new Set<string>();
   const pointValid = (p: { x: number; y: number }) => !!p && number(p.x, 0, home.width) && number(p.y, 0, home.height);
   for (const w of home.walls ?? []) {
-    if (!w || typeof w.id !== 'string' || !w.id || wallIds.has(w.id) || !pointValid(w.start) || !pointValid(w.end) || (w.control != null && !pointValid(w.control)) || Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y) < .1 || !number(w.thickness, .05, 1)) throw new Error('Mur invalide : vérifiez les points et l’épaisseur.');
+    if (!w || typeof w.id !== 'string' || !w.id || wallIds.has(w.id) || !pointValid(w.start) || !pointValid(w.end) || (w.control != null && !pointValid(w.control)) || Math.hypot(w.end.x - w.start.x, w.end.y - w.start.y) < .1 || !number(w.thickness, .05, 1) || (w.exterior != null && typeof w.exterior !== 'boolean')) throw new Error('Mur invalide : vérifiez les points et l’épaisseur.');
     wallIds.add(w.id);
   }
   if (home.openings != null && (!Array.isArray(home.openings) || home.openings.length > 200)) throw new Error('Liste de portes et fenêtres invalide (200 maximum).');

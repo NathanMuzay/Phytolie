@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { reconstructFloor } from '../server/floorPlan.mjs';
-import { estimatePlacement, homeLevels, newHome, validateHome, validPosition } from '../src/features/home/home.ts';
+import { estimatePlacement, homeLevels, luxPoints, newHome, validateHome, validPosition } from '../src/features/home/home.ts';
 import { gardenWithHome } from '../src/features/home/homeGarden.ts';
 
 test('A plan with an outer rectangle and partition produces editable walls and scaled rooms', async () => {
@@ -13,6 +13,7 @@ test('A plan with an outer rectangle and partition produces editable walls and s
   assert.equal(floor.width, 10);
   assert.ok(Math.abs(floor.height - 6) < .2);
   assert.equal(floor.walls.length, 5);
+  assert.ok(floor.walls.some(wall => wall.exterior));
   assert.equal(floor.areas.length, 2);
   assert.ok(floor.areas.every(room => room.width > 4.5 && room.width < 5));
   const reference = await sharp(Buffer.from(floor.background.split(',')[1], 'base64')).metadata();
@@ -33,6 +34,10 @@ test('Door gaps and light window strokes can close rooms without being exported 
   const floor = await reconstructFloor({ image: `data:image/png;base64,${png.toString('base64')}`, widthMeters: 10 });
   validateHome({ ...newHome(), ...floor });
   assert.equal(floor.areas.length, 2);
+  assert.ok(floor.areas.some(room => room.windows.length));
+  const points = luxPoints({ ...newHome(), ...floor });
+  assert.ok(points.some(point => point.label === 'Près de la fenêtre'));
+  assert.ok(points.every(point => floor.areas.some(room => room.name === point.room && point.x > room.x && point.x < room.x + room.width && point.y > room.y && point.y < room.y + room.height)));
   const vertical = floor.walls.filter(wall => wall.start.x === wall.end.x);
   const yInsideBothGaps = floor.height * .45;
   assert.ok(vertical.some(wall => wall.start.x > 9));
@@ -52,4 +57,5 @@ test('Positions and estimates resolve their own level and duplicate area IDs are
   const garden = gardenWithHome({ plants: [{ id: 'p', room: 'Salon', species: 'Monstera' }], reminders: false }, home, { p: position });
   assert.equal(garden.plants[0].room, 'Bureau');
   assert.throws(() => validateHome({ ...home, levels: [{ ...level, areas: [area] }] }), /identifiant/);
+  assert.throws(() => validateHome({ ...home, dwelling: 'apartment' }), /seul niveau/);
 });

@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Linking, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { reconstructPlan, type AccountSession } from '../accounts/accountApi';
-import { newHome, homeLevels, levelLabel, levelForPosition, validateHome, inside, validPosition, estimatePlacement, exposureLabels, type HomeArea, type HomePlan, type PlantPosition, type HomeWindow, type Exposure } from './home';
+import { newHome, homeLevels, luxPoints, levelLabel, levelForPosition, validateHome, inside, validPosition, estimatePlacement, exposureLabels, type HomeArea, type HomePlan, type PlantPosition, type HomeWindow, type Exposure } from './home';
 import { hasPlantSpecies, plantDisplayName, type Plant } from '../../shared/model';
 import { ActionButton } from '../../shared/ui/ActionButton';
 import { ActionFeedback } from '../../shared/ui/ActionFeedback';
@@ -43,7 +43,7 @@ function Input({ label, value, change, numeric = false, disabled = false }: { la
   useEffect(() => { if (focused.current) return; setText(typeof value === 'number' && !Number.isFinite(value) ? '' : String(value)); }, [value]);
   return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} style={styles.input} value={numeric ? text : String(value)} onFocus={() => { focused.current = true; }} onChangeText={s => { if (numeric) { setText(s); if (!s.trim() || /^-?\d+(?:[.,]\d+)?$/.test(s)) change(s); } else change(s); }} onBlur={() => { focused.current = false; if (numeric) change(text); }} keyboardType={numeric ? 'decimal-pad' : 'default'} editable={!disabled} maxLength={numeric ? 12 : 100} /></View>;
 }
-export function PlanCanvas({ home, positions = [], onPoint, drawMode, onDraw, disabled = false, placementMode = false, selectedAreaId }: { home: HomePlan; positions?: { name: string; position: PlantPosition }[]; onPoint?: (p: PlanPoint) => void; drawMode?: 'room' | 'garden'; onDraw?: (rectangle: DrawnRectangle) => void; disabled?: boolean; placementMode?: boolean; selectedAreaId?: string }) {
+export function PlanCanvas({ home, positions = [], onPoint, drawMode, onDraw, disabled = false, placementMode = false, showLux = false, selectedAreaId }: { home: HomePlan; positions?: { name: string; position: PlantPosition }[]; onPoint?: (p: PlanPoint) => void; drawMode?: 'room' | 'garden'; onDraw?: (rectangle: DrawnRectangle) => void; disabled?: boolean; placementMode?: boolean; showLux?: boolean; selectedAreaId?: string }) {
   const { settings: appearance } = useAccessibility();
   const palette = useThemePalette();
   const styles = useReadableStyles(baseStyles);
@@ -104,6 +104,14 @@ export function PlanCanvas({ home, positions = [], onPoint, drawMode, onDraw, di
       {movingPoint && <View style={{ position: 'absolute', left: movingPoint.x * sx - 12, top: movingPoint.y * sy - 12, opacity: .85 }}><Text style={[styles.pin, { color: positionAtPoint(home, movingPoint) ? palette.terracotta : palette.danger }]}>●</Text><Text style={styles.mapLabel}>{positionAtPoint(home, movingPoint) ? 'Relâchez pour placer' : 'Hors d’une pièce ou du jardin'}</Text></View>}
       {preview && <View style={{ position: 'absolute', left: preview.x * sx, top: preview.y * sy, width: preview.width * sx, height: preview.height * sy, borderWidth: 2, borderStyle: 'dashed', borderColor: palette.terracotta, backgroundColor: appearance.highContrast ? palette.sage : drawMode === 'garden' ? `${palette.sage}80` : `${palette.terracotta}30` }}><Text style={[styles.mapLabel, { padding: 5 }]}>{preview.width.toFixed(1)} × {preview.height.toFixed(1)} m</Text></View>}
       <PlanArtwork home={home} ink={palette.olive} paper={palette.paper} />
+      {Platform.OS !== 'web' && home.walls?.map(wall => {
+        const dx = (wall.end.x - wall.start.x) * sx, dy = (wall.end.y - wall.start.y) * sy;
+        const span = Math.hypot(dx, dy), thickness = Math.max(2, wall.thickness * Math.min(sx, sy));
+        return <View key={wall.id} style={{ position: 'absolute', left: (wall.start.x + wall.end.x) * sx / 2 - span / 2,
+          top: (wall.start.y + wall.end.y) * sy / 2 - thickness / 2, width: span, height: thickness,
+          backgroundColor: palette.olive, transform: [{ rotate: Math.atan2(dy, dx) + 'rad' }] }} />;
+      })}
+      {showLux && luxPoints(home).map((point, index) => <View key={point.id} style={[styles.luxMarker, { left: point.x * sx - 11, top: point.y * sy - 11 }]}><Text style={styles.luxNumber}>{index + 1}</Text></View>)}
       <Text style={[styles.mapLabel, { position: 'absolute', right: 10, top: 10, transform: [{ rotate: `${-home.northAngle}deg` }] }]}>↑ N</Text>
     </View>
   </Pressable></View><Text style={styles.hint}>Traits bleus : fenêtres · points terre cuite : plantes.</Text></View>;
@@ -183,21 +191,46 @@ export function HomeScreen({ session, home, plants, latitude, disabled, onSave }
   const levels = homeLevels(base);
   const [floor, setFloor] = useState(base.floor);
   const [floorNumber, setFloorNumber] = useState('');
+  const [dwelling, setDwelling] = useState<HomePlan['dwelling']>(base.dwelling);
+  const [configure, setConfigure] = useState(!base.dwelling);
+  const [dwellingNumber, setDwellingNumber] = useState(String(base.dwelling === 'apartment' ? base.floor : Math.max(0, ...levels.map(item => item.floor))));
   const [adding, setAdding] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState('');
   const level = levels.find(item => item.floor === floor) ?? levels[0];
   const localPlants = plants.filter(plant => !plant.position || validPosition(plant.position, level));
+  const nextLevel = [...levels].sort((a, b) => a.floor - b.floor).find(item => item.floor !== level.floor && !item.areas.length && !item.walls?.length);
   const retained = plants.filter(plant => plant.position && !validPosition(plant.position, level));
   const persistedPositions = Object.fromEntries(plants.map(plant => [plant.id, plant.position]));
 
   async function saveLevel(next: HomePlan, positions: Record<string, PlantPosition | undefined>, updatedPlants: Plant[]) {
     const updated = levels.map(item => item.floor === level.floor ? { ...next, floor: level.floor } : item);
-    const saved = await onSave({ ...updated[0], ...(updated.length > 1 ? { levels: updated.slice(1) } : {}) },
+    const saved = await onSave({ ...updated[0], dwelling: base.dwelling, ...(updated.length > 1 ? { levels: updated.slice(1) } : {}) },
       { ...persistedPositions, ...positions }, [...updatedPlants, ...retained]);
     if (saved) setDirty(false);
     return saved;
+  }
+  async function saveDwelling() {
+    const number = Number(dwellingNumber);
+    if (!dwelling || !/^-?\d+$/.test(dwellingNumber.trim()) || number < (dwelling === 'house' ? 0 : -3) || number > (dwelling === 'house' ? 11 : 100)) {
+      setError(dwelling === 'house' ? 'Indiquez de 0 à 11 étages au-dessus du rez-de-chaussée.' : 'Indiquez un étage de −3 à 100.'); return;
+    }
+    if (dwelling === 'apartment' && levels.length > 1) { setError('Ce logement contient plusieurs niveaux enregistrés. Choisissez Maison pour les conserver.'); return; }
+    const plans = dwelling === 'apartment' ? [{ ...levels[0], floor: number }] : [...levels];
+    if (dwelling === 'house') {
+      for (let index = 0; index <= number; index++) {
+        if (!plans.some(plan => plan.floor === index)) plans.push({ ...newHome(), floor: index, northAngle: base.northAngle, latitude });
+      }
+    }
+    if (plans.length > 12) { setError('Le logement peut contenir jusqu’à 12 niveaux.'); return; }
+    setAdding(true); setError('');
+    try {
+      if (await onSave({ ...plans[0], dwelling, levels: plans.length > 1 ? plans.slice(1) : undefined }, persistedPositions, plants)) {
+        setConfigure(false); setFloor(dwelling === 'apartment' ? number : 0);
+      } else setError('Configuration non enregistrée. Réessayez.');
+    } catch (issue) { setError(issue instanceof Error ? issue.message : 'Impossible de configurer le logement.'); }
+    finally { setAdding(false); }
   }
   async function addFloor() {
     const number = Number(floorNumber);
@@ -217,17 +250,35 @@ export function HomeScreen({ session, home, plants, latitude, disabled, onSave }
   return <View style={{ gap: 24 }}>
     <Text accessibilityRole="header" style={styles.title}>Ma maison</Text>
     <View style={styles.card}>
-      <Text accessibilityRole="header" style={styles.subtitle}>Niveaux du logement</Text>
-      <View style={styles.row}>{[...levels].sort((a, b) => a.floor - b.floor).map(item =>
-        <ActionButton key={item.floor} title={levelLabel(item.floor)} selected={item.floor === level.floor} disabled={disabled || adding || analyzing || dirty} onPress={() => setFloor(item.floor)} />
-      )}</View>
-      <View style={styles.row}><Input label="Numéro du niveau (0 = rez-de-chaussée)" value={floorNumber} change={setFloorNumber} disabled={disabled || adding || analyzing || dirty} />
-        <ActionButton title="Ajouter un niveau" secondary pending={adding} disabled={disabled || analyzing || dirty || !floorNumber.trim()} onPress={() => void addFloor()} />
-      </View>
-      {dirty && <Text style={styles.hint}>Enregistrez le niveau en cours avant d’en changer.</Text>}
+      <Text accessibilityRole="header" style={styles.subtitle}>Type de logement</Text>
+      {configure ? <>
+        <View style={styles.row}>
+          <ActionButton title="Maison" selected={dwelling === 'house'} disabled={adding} onPress={() => { setDwelling('house'); setDwellingNumber(String(Math.max(0, ...levels.map(item => item.floor)))); setError(''); }} />
+          <ActionButton title="Appartement" selected={dwelling === 'apartment'} disabled={adding} onPress={() => { setDwelling('apartment'); setDwellingNumber(String(base.floor)); setError(''); }} />
+        </View>
+        {!!dwelling && <View style={styles.row}>
+          <Input label={dwelling === 'house' ? 'Nombre d’étages au-dessus du rez-de-chaussée' : 'Étage de l’appartement (0 = rez-de-chaussée)'} value={dwellingNumber} change={setDwellingNumber} disabled={adding} />
+          <ActionButton title="Enregistrer le logement" pending={adding} disabled={disabled || adding} onPress={() => void saveDwelling()} />
+        </View>}
+      </> : <View style={styles.row}>
+        <Text style={styles.body}>{base.dwelling === 'apartment' ? 'Appartement · ' + levelLabel(base.floor) : 'Maison'}</Text>
+        <ActionButton title="Modifier le logement" secondary disabled={disabled || adding || dirty || analyzing} onPress={() => setConfigure(true)} />
+      </View>}
       {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
     </View>
-    <FloorEditor key={level.floor} session={session} home={level} plants={localPlants} latitude={latitude} disabled={disabled || adding} onSave={saveLevel} onDirty={() => setDirty(true)} onAnalyzing={setAnalyzing} />
+    {(!configure || !!home) && <View style={styles.card}>
+      <Text accessibilityRole="header" style={styles.subtitle}>Plans par niveau</Text>
+      <Text style={styles.body}>Importez un plan pour chaque niveau à aménager. Les niveaux sans tracé sont indiqués dans la liste.</Text>
+      <View style={styles.row}>{[...levels].sort((a, b) => a.floor - b.floor).map(item =>
+        <ActionButton key={item.floor} title={levelLabel(item.floor) + (item.areas.length || item.walls?.length ? '' : ' · plan à ajouter')} selected={item.floor === level.floor} disabled={disabled || adding || analyzing || dirty || configure} onPress={() => setFloor(item.floor)} />
+      )}</View>
+      {!configure && base.dwelling !== 'apartment' && <View style={styles.row}><Input label="Numéro du niveau (0 = rez-de-chaussée)" value={floorNumber} change={setFloorNumber} disabled={disabled || adding || analyzing || dirty} />
+        <ActionButton title="Ajouter un niveau" secondary pending={adding} disabled={disabled || analyzing || dirty || !floorNumber.trim()} onPress={() => void addFloor()} />
+      </View>}
+      {!configure && nextLevel && !!(level.areas.length || level.walls?.length) && <ActionButton title={'Importer le plan suivant · ' + levelLabel(nextLevel.floor)} secondary disabled={disabled || adding || analyzing || dirty} onPress={() => setFloor(nextLevel.floor)} />}
+      {dirty && <Text style={styles.hint}>Enregistrez le niveau en cours avant d’en changer.</Text>}
+    </View>}
+    {!configure && <FloorEditor key={level.floor} session={session} home={level} plants={localPlants} latitude={latitude} disabled={disabled || adding} onSave={saveLevel} onDirty={() => setDirty(true)} onAnalyzing={setAnalyzing} />}
   </View>;
 }
 function FloorEditor({ session, home, plants, latitude, disabled, onSave, onDirty, onAnalyzing }: HomeScreenProps & { session: AccountSession; onDirty: () => void; onAnalyzing: (running: boolean) => void }) {
@@ -286,7 +337,7 @@ function FloorEditor({ session, home, plants, latitude, disabled, onSave, onDirt
       const cleared = Object.fromEntries(editedPlants.map(plant => [plant.id, undefined]));
       if (await onSave(next, cleared, editedPlants)) {
         setDraft(next); setMessage(''); setError(''); setDraftPlants(editedPlants); setPositions(cleared); setSelected(''); setImportImage('');
-        setImportResult(`Plan enregistré : ${geometry.walls?.length ?? 0} mur(s) et ${geometry.areas.length} pièce(s) détectés.`);
+        setImportResult(`Plan enregistré : ${geometry.walls?.length ?? 0} mur(s) et ${geometry.areas.length} pièce(s) détectés. Vérifiez le tracé et les fenêtres proposées dans l’éditeur.`);
       } else setImportError('Le plan détecté n’a pas pu être enregistré. Réessayez.');
     } catch (issue) { setImportError(issue instanceof Error ? issue.message : 'Impossible d’analyser le plan.'); }
     finally { if (mounted.current) { setImporting(false); onAnalyzing(false); } }
@@ -309,6 +360,7 @@ function FloorEditor({ session, home, plants, latitude, disabled, onSave, onDirt
       else setError('Enregistrement impossible : vos modifications restent dans l’éditeur.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Plan invalide.'); }
   }
+  const points = luxPoints(draft);
   return <View style={{ gap: 24 }}>
     <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.subtitle}>Importer le plan de ce niveau</Text>
@@ -322,6 +374,12 @@ function FloorEditor({ session, home, plants, latitude, disabled, onSave, onDirt
       </>}
       <ActionFeedback message={importError || importResult} tone={importError ? 'error' : 'success'} />
     </View>
+    {!!points.length && <View style={styles.card}>
+      <Text accessibilityRole="header" style={styles.subtitle}>Où mesurer les lux</Text>
+      <Text style={styles.body}>Mesurez à hauteur du feuillage. Comparez les points proches des fenêtres avec le centre des pièces, dans les conditions habituelles.</Text>
+      <PlanCanvas home={draft} disabled showLux />
+      {points.map((point, index) => <Text key={point.id} style={styles.body}>{index + 1}. {point.room} · {point.label}</Text>)}
+    </View>}
     <Text style={styles.body}>Dimensions du niveau : {draft.width.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} × {draft.height.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} m · {draft.walls?.length ?? 0} murs</Text>
     <View style={[styles.workspace, { flexDirection: sideBySide ? 'row' : 'column' }]}>
       {sideBySide ? <View style={[styles.card, sideBySide && styles.workspacePanel]}>
@@ -386,5 +444,7 @@ const baseStyles = StyleSheet.create({
   workspace: { gap: 24, alignItems: 'stretch' }, workspacePanel: { flex: 1, minWidth: 0 },
   card: { borderRadius: 14, padding: 18, gap: 16, borderWidth: 1, borderLeftWidth: 4, borderLeftColor: palette.terracotta, borderColor: palette.line, backgroundColor: palette.surface }, row: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'center' }, field: { gap: 6, minWidth: 140, flexGrow: 1 }, label: { color: palette.olive, fontSize: 13 },
   input: { borderWidth: 1, borderColor: palette.line, padding: 12, color: palette.ink, fontSize: 16, backgroundColor: palette.surface }, button: { alignSelf: 'flex-start', maxWidth: '100%', borderRadius: 10, padding: 12, borderWidth: 1, borderColor: palette.line, backgroundColor: palette.sage, minHeight: 44 }, buttonText: { fontSize: 14, color: palette.ink },
+  luxMarker: { position: 'absolute', width: 22, height: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.forest, borderRadius: 11 },
+  luxNumber: { color: palette.onTerracotta, fontWeight: '700', fontSize: 10 },
   canvas: { width: '100%', borderWidth: 1, borderColor: palette.line, backgroundColor: palette.paper, overflow: 'hidden' }, mapLabel: { backgroundColor: palette.surface, alignSelf: 'flex-start', color: palette.ink, fontSize: 11, userSelect: 'none' }, pin: { fontSize: 24, color: palette.terracotta }, error: { color: palette.danger, fontSize: 15 }, link: { color: palette.olive, fontSize: 14, textDecorationLine: 'underline' },
 });

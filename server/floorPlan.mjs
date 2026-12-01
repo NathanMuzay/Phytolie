@@ -136,6 +136,53 @@ function enclosedRooms(mask, width, height) {
   return rooms;
 }
 
+// Only infer a glazed opening when two solid wall ends bound a continuous light
+// stroke and a room has a matching perimeter edge. Furniture and open doors
+// without a straight connector are deliberately ignored.
+function exteriorWindows(segments, rooms, pixels, width, height, origin, scale) {
+  const tolerance = Math.max(3, Math.round(Math.min(width, height) * .026));
+  for (const room of rooms) {
+    for (const side of ['top', 'right', 'bottom', 'left']) {
+      const horizontal = side === 'top' || side === 'bottom';
+      const far = side === 'bottom' || side === 'right';
+      const edge = horizontal ? room.y + (far ? room.height : 0) : room.x + (far ? room.width : 0);
+      const from = horizontal ? room.x : room.y;
+      const length = horizontal ? room.width : room.height;
+      const oppositeOccupied = rooms.some(other => other !== room && (() => {
+        const outerEdge = horizontal ? other.y + (far ? 0 : other.height) : other.x + (far ? 0 : other.width);
+        const start = horizontal ? other.x : other.y;
+        const extent = horizontal ? other.width : other.height;
+        return Math.abs(outerEdge - edge) <= tolerance * 2 * scale && Math.min(start + extent, from + length) - Math.max(start, from) > .35;
+      })());
+      if (oppositeOccupied) continue;
+      const across = horizontal ? 'y' : 'x', along = horizontal ? 'x' : 'y';
+      const target = edge / scale + origin[across];
+      const low = from / scale + origin[along], high = (from + length) / scale + origin[along];
+      const tracks = segments.filter(wall => wall.start[across] === wall.end[across] && Math.abs(wall.start[across] - target) <= tolerance)
+        .sort((a, b) => a.start[along] - b.start[along]);
+      for (let index = 1; index < tracks.length; index++) {
+        const first = tracks[index - 1], second = tracks[index];
+        const start = first.end[along], end = second.start[along];
+        if (Math.abs(first.start[across] - second.start[across]) > tolerance / 2 ||
+          start < low || end > high || (end - start) * scale < .4 || (end - start) * scale > 4) continue;
+        const center = Math.round((first.start[across] + second.start[across]) / 2);
+        const axisLimit = horizontal ? height : width;
+        let support = 0;
+        for (let row = Math.max(0, center - tolerance); row <= Math.min(axisLimit - 1, center + tolerance); row++) {
+          let light = 0;
+          for (let p = start; p < end; p++) {
+            const value = pixels[horizontal ? row * width + p : p * width + row];
+            if (value >= 95 && value < 230) light++;
+          }
+          support = Math.max(support, light / (end - start));
+        }
+        if (support >= .6 && room.windows.length < 30) room.windows.push({ id: randomUUID(), wall: side, offset: ((start + end) / 2 - low) * scale,
+          width: (end - start) * scale, sill: .8, height: 1.2, filtered: false, obstruction: 'none' });
+      }
+    }
+  }
+}
+
 export async function reconstructFloor(input) {
   const { image, widthMeters } = input;
   if (typeof image !== 'string' || image.length > 4_000_000 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image)) {
@@ -181,5 +228,19 @@ export async function reconstructFloor(input) {
   const reference = await sharp(raster.data, { raw: { width, height, channels: raster.info.channels } })
     .extract({ left, top, width: Math.ceil(x1) - left, height: Math.ceil(y1) - top })
     .png({ palette: true, colours: 128 }).toBuffer();
+  exteriorWindows(segments, areas, raster.data, width, height, { x: x0, y: y0 }, scale);
+  for (const wall of walls) {
+    const horizontal = wall.start.y === wall.end.y;
+    const cross = horizontal ? 'y' : 'x', along = horizontal ? 'x' : 'y';
+    const extent = horizontal ? 'width' : 'height', across = horizontal ? 'height' : 'width';
+    const line = wall.start[cross];
+    const onEachSide = [false, true].map(far => areas.some(room => {
+      const edge = room[cross] + (far ? room[across] : 0);
+      const overlap = Math.min(wall.end[along], room[along] + room[extent]) - Math.max(wall.start[along], room[along]);
+      return Math.abs(edge - line) < .65 && overlap >= Math.min(.8, (wall.end[along] - wall.start[along]) * .6);
+    }));
+    const perimeter = line < .4 || (horizontal ? depth : widthMeters) - line < .4;
+    if (perimeter && onEachSide[0] !== onEachSide[1]) wall.exterior = true;
+  }
   return { width: widthMeters, height: depth, walls, areas, background: `data:image/png;base64,${reference.toString('base64')}` };
 }

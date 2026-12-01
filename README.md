@@ -16,6 +16,8 @@ npm ci
 npm run dev
 ```
 
+Depuis Git Bash sous Windows, ou Bash sous macOS ou Linux, vous pouvez aussi lancer le projet avec `./phytolie` après avoir installé les dépendances (`npm.cmd ci` sous Windows, `npm ci` sous macOS et Linux).
+
 `npm ci` installe les dépendances. `npm run dev` démarre le serveur de comptes et Expo dans le même terminal. Ouvrez [Phytolie](http://127.0.0.1:8081), puis connectez-vous ou créez un compte local. Arrêtez les deux serveurs avec `Ctrl+C`.
 
 Le fichier `.env` est facultatif pour le carnet. Pour activer la reconnaissance par photo, copiez `.env.example` vers `.env`, renseignez `PLANT_ID_API_KEY` et relancez. Les ports locaux sont 8081 pour Expo et 8787 pour l’API. Vous pouvez les changer via `FOLIA_WEB_PORT` et `API_PORT` dans `.env`.
