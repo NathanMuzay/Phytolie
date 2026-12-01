@@ -92,8 +92,10 @@ function roomBarriers(segments, pixels, width, height) {
       }
       for (const { start, end, thickness } of connected) {
         const reach = (edge, direction) => {
-          const stops = perpendicular.filter(track => (track.coordinate - edge) * direction > 0 && Math.abs(track.coordinate - edge) <= gap &&
+          const crossing = perpendicular.filter(track => Math.abs(track.coordinate - edge) <= gap &&
             track.spans.some(span => span.start - tolerance <= coordinate && span.end + tolerance >= coordinate));
+          if (crossing.some(track => Math.abs(track.coordinate - edge) <= tolerance)) return edge;
+          const stops = crossing.filter(track => (track.coordinate - edge) * direction > 0);
           return stops.length ? (direction < 0 ? Math.max : Math.min)(...stops.map(track => track.coordinate)) : edge;
         };
         const from = Math.max(0, Math.floor(reach(start, -1) - tolerance));
@@ -138,6 +140,12 @@ function largestRoomRectangle(mask, width, bounds, minimum) {
   return best;
 }
 
+function isCorridor({ width, height }, scale) {
+  const narrow = Math.min(width, height);
+  const long = Math.max(width, height);
+  return narrow * scale <= 1.8 && long * scale >= 2 && long >= narrow * 2.6;
+}
+
 function enclosedRooms(mask, width, height, scale) {
   const queue = new Int32Array(mask.length);
   const rooms = [];
@@ -157,12 +165,73 @@ function enclosedRooms(mask, width, height, scale) {
       if (y < height - 1) push(id + width);
     }
     if (left > 0 && top > 0 && right < width - 1 && bottom < height - 1 && right - left + 1 >= minimum && bottom - top + 1 >= minimum) {
-      const room = largestRoomRectangle(mask, width, { left, right, top, bottom }, minimum);
-      if (room && room.width * room.height * scale ** 2 >= .5) rooms.push(room);
+      const bounds = { left, right, top, bottom };
+      const room = largestRoomRectangle(mask, width, bounds, minimum);
+      if (room && room.width * room.height * scale ** 2 >= .5) {
+        rooms.push(room);
+        if (isCorridor(room, scale)) {
+          for (let y = room.y; y < room.y + room.height; y++) mask.fill(1, y * width + room.x, y * width + room.x + room.width);
+          const branch = largestRoomRectangle(mask, width, bounds, minimum);
+          if (branch && isCorridor(branch, scale)) rooms.push(branch);
+        }
+      }
     }
     for (let i = 0; i < tail; i++) mask[queue[i]] = 1;
   }
   return rooms;
+}
+
+// Decking and terrace hatches form repeated straight light-grey strokes.
+// Require the same pattern in both halves of a tile to reject text and symbols.
+function hasDeckHatching(pixels, width, x, y, size, transpose) {
+  const half = size / 2;
+  const strokes = [];
+  for (let across = 0; across < size; across++) {
+    let first = 0, second = 0;
+    for (let along = 0; along < size; along++) {
+      const offset = transpose ? (y + across) * width + x + along : (y + along) * width + x + across;
+      const value = pixels[offset];
+      if (value >= 95 && value <= 237) {
+        if (along < half) first++;
+        else second++;
+      }
+    }
+    if (Math.min(first, second) < half * .65) continue;
+    const last = strokes.at(-1);
+    if (last && last.end === across - 1) last.end = across;
+    else strokes.push({ start: across, end: across });
+  }
+  const narrow = strokes.filter(stroke => stroke.end - stroke.start < size / 8);
+  if (narrow.length < 4) return false;
+  const gaps = narrow.slice(1).map((stroke, i) => stroke.start - narrow[i].start);
+  const pitch = gaps.toSorted((a, b) => a - b)[Math.floor(gaps.length / 2)];
+  return gaps.filter(gap => Math.abs(gap - pitch) <= Math.max(1, pitch * .25)).length >= gaps.length * .75;
+}
+
+function deckAreas(pixels, width, height, building, interiors, scale) {
+  const tile = Math.max(16, 2 * Math.round(Math.min(width, height) * .035));
+  const columns = Math.floor(width / tile), rows = Math.floor(height / tile);
+  if (!columns || !rows) return [];
+  const tiles = new Uint8Array(columns * rows);
+  const padding = Math.min(Math.round(5 / scale), Math.round(Math.min(width, height) * .3));
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < columns; col++) {
+      const x = col * tile, y = row * tile;
+      if (x + tile < building.left - padding || y + tile < building.top - padding || x > building.right + padding || y > building.bottom + padding) continue;
+      if (interiors.some(room => x < room.x + room.width && x + tile > room.x && y < room.y + room.height && y + tile > room.y)) continue;
+      if (hasDeckHatching(pixels, width, x, y, tile, false) || hasDeckHatching(pixels, width, x, y, tile, true)) tiles[row * columns + col] = 2;
+    }
+  }
+  const decks = [];
+  const bounds = { left: 0, top: 0, right: columns - 1, bottom: rows - 1 };
+  const minimum = Math.max(2, Math.ceil(.5 / (tile * scale)));
+  while (decks.length < 12) {
+    const deck = largestRoomRectangle(tiles, columns, bounds, minimum);
+    if (!deck || deck.width * deck.height * (tile * scale) ** 2 < 1.5) break;
+    decks.push({ x: deck.x * tile, y: deck.y * tile, width: deck.width * tile, height: deck.height * tile });
+    for (let row = deck.y; row < deck.y + deck.height; row++) tiles.fill(0, row * columns + deck.x, row * columns + deck.x + deck.width);
+  }
+  return decks;
 }
 
 // Only infer a glazed opening when two solid wall ends bound a continuous light
@@ -245,17 +314,30 @@ export async function reconstructFloor(input) {
     .sort((a, b) => (b.end.x - b.start.x + b.end.y - b.start.y) - (a.end.x - a.start.x + a.end.y - a.start.y))
     .slice(0, 300);
   const barriers = roomBarriers([...segments, ...lighter], raster.data, width, height);
-  const point = p => ({ x: (p.x - x0) * scale, y: (p.y - y0) * scale });
+  const interiors = enclosedRooms(barriers, width, height, scale)
+    .filter(r => r.x >= x0 && r.y >= y0 && r.x + r.width <= x1 && r.y + r.height <= y1);
+  const decks = deckAreas(raster.data, width, height, { left: x0, top: y0, right: x1, bottom: y1 }, interiors, scale)
+    .filter(deck => (Math.max(x1, deck.x + deck.width) - Math.min(x0, deck.x)) * scale <= 100 &&
+      (Math.max(y1, deck.y + deck.height) - Math.min(y0, deck.y)) * scale <= 100);
+  const left = Math.min(x0, ...decks.map(deck => deck.x));
+  const top = Math.min(y0, ...decks.map(deck => deck.y));
+  const right = Math.max(x1, ...decks.map(deck => deck.x + deck.width));
+  const bottom = Math.max(y1, ...decks.map(deck => deck.y + deck.height));
+  if ((right - left) * scale > 100 || (bottom - top) * scale > 100) decks.length = 0;
+  const origin = decks.length ? { x: left, y: top } : { x: x0, y: y0 };
+  const planRight = decks.length ? right : x1;
+  const planBottom = decks.length ? bottom : y1;
+  const point = p => ({ x: (p.x - origin.x) * scale, y: (p.y - origin.y) * scale });
   const walls = segments.map(w => ({ id: randomUUID(), start: point(w.start), end: point(w.end), thickness: Math.min(1, Math.max(.05, w.thickness * scale)) }));
-  const areas = enclosedRooms(barriers, width, height, scale)
-    .filter(r => r.x >= x0 && r.y >= y0 && r.x + r.width <= x1 && r.y + r.height <= y1)
-    .slice(0, 60)
-    .map((r, i) => ({ id: randomUUID(), name: `Pièce ${i + 1}`, kind: 'room', ...point(r), width: r.width * scale, height: r.height * scale, windows: [], shade: 'none' }));
-  const left = Math.floor(x0), top = Math.floor(y0);
+  const area = (r, name, kind, shade) => ({ id: randomUUID(), name, kind, ...point(r), width: r.width * scale, height: r.height * scale, windows: [], shade });
+  let roomNumber = 0, corridorNumber = 0;
+  const areas = interiors.slice(0, 60 - decks.length).map(room => area(room,
+    isCorridor(room, scale) ? `Couloir ${++corridorNumber}` : `Pièce ${++roomNumber}`, 'room', 'none'));
+  const cropLeft = Math.floor(origin.x), cropTop = Math.floor(origin.y);
   const reference = await sharp(raster.data, { raw: { width, height, channels: raster.info.channels } })
-    .extract({ left, top, width: Math.ceil(x1) - left, height: Math.ceil(y1) - top })
+    .extract({ left: cropLeft, top: cropTop, width: Math.ceil(planRight) - cropLeft, height: Math.ceil(planBottom) - cropTop })
     .png({ palette: true, colours: 128 }).toBuffer();
-  exteriorWindows(segments, areas, raster.data, width, height, { x: x0, y: y0 }, scale);
+  exteriorWindows(segments, areas, raster.data, width, height, origin, scale);
   for (const wall of walls) {
     const horizontal = wall.start.y === wall.end.y;
     const cross = horizontal ? 'y' : 'x', along = horizontal ? 'x' : 'y';
@@ -266,8 +348,11 @@ export async function reconstructFloor(input) {
       const overlap = Math.min(wall.end[along], room[along] + room[extent]) - Math.max(wall.start[along], room[along]);
       return Math.abs(edge - line) < .65 && overlap >= Math.min(.8, (wall.end[along] - wall.start[along]) * .6);
     }));
-    const perimeter = line < .4 || (horizontal ? depth : widthMeters) - line < .4;
+    const minimum = ((horizontal ? y0 : x0) - origin[cross]) * scale;
+    const perimeter = line - minimum < .4 || minimum + (horizontal ? depth : widthMeters) - line < .4;
     if (perimeter && onEachSide[0] !== onEachSide[1]) wall.exterior = true;
   }
-  return { width: widthMeters, height: depth, walls, areas, background: `data:image/png;base64,${reference.toString('base64')}` };
+  return { width: decks.length ? (planRight - origin.x) * scale : widthMeters, height: (planBottom - origin.y) * scale, walls,
+    areas: [...areas, ...decks.map((deck, i) => area(deck, `Terrasse ${i + 1}`, 'garden', 'partial'))],
+    background: `data:image/png;base64,${reference.toString('base64')}` };
 }

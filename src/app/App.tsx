@@ -478,8 +478,8 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
   return <SafeAreaView style={styles.safe}><StatusBar barStyle={appearance.darkMode && !appearance.highContrast ? 'light-content' : 'dark-content'} /><View style={styles.shell}>
     <AppHeader page={page} navigate={navigate} dueCount={due.length} wide={wide && appearance.textScale < 1.5} onPreferences={() => setPreferencesOpen(true)} />
     {!modal && !current && noticeMessage}
-    <PanelEntrance key={tab} variant="content">
-    <ScrollView contentContainerStyle={[styles.content, { maxWidth: contentLimit }, !wide && styles.mobileContent]} style={Platform.OS === 'web' && current ? { display: 'none' } : undefined}
+    <PanelEntrance key={tab} variant="content" hidden={Platform.OS === 'web' && !!current}>
+    <ScrollView contentContainerStyle={[styles.content, { maxWidth: contentLimit }, !wide && styles.mobileContent]}
       refreshControl={Platform.OS !== 'web' && tab === 'garden' ? <RefreshControl refreshing={refreshing} enabled={!busy && !scanning && !measuring} onRefresh={() => void loadGarden(true)} tintColor={palette.forest} colors={[palette.forest]} /> : undefined}>
       {missingPlant && <Text accessibilityRole="alert" style={styles.body}>Cette plante n’existe plus dans votre collection.</Text>}
       {!ready ? <Text style={styles.body}>Ouverture de votre jardin…</Text> : loadFailed && tab === 'garden' ? <View style={styles.task}><Text style={styles.sectionTitle}>Collection indisponible</Text><Text style={styles.body}>Vérifiez votre connexion au serveur, puis réessayez.</Text><Button title="Réessayer" onPress={() => void loadGarden()} /></View> : <>

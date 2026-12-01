@@ -197,6 +197,7 @@ export function HomeScreen({ session, home, plants, latitude, disabled, onSave }
   const [configure, setConfigure] = useState(!base.dwelling);
   const [dwellingNumber, setDwellingNumber] = useState(String(base.dwelling === 'apartment' ? base.floor : Math.max(0, ...levels.map(item => item.floor))));
   const [adding, setAdding] = useState(false);
+  const [floorToDelete, setFloorToDelete] = useState<number>();
   const [analyzing, setAnalyzing] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState('');
@@ -205,6 +206,8 @@ export function HomeScreen({ session, home, plants, latitude, disabled, onSave }
   const nextLevel = [...levels].sort((a, b) => a.floor - b.floor).find(item => item.floor !== level.floor && !item.areas.length && !item.walls?.length);
   const retained = plants.filter(plant => plant.position && !validPosition(plant.position, level));
   const persistedPositions = Object.fromEntries(plants.map(plant => [plant.id, plant.position]));
+  const confirmFloorDeletion = floorToDelete === level.floor;
+  const levelActionsBlocked = disabled || adding || analyzing || dirty || configure;
 
   async function saveLevel(next: HomePlan, positions: Record<string, PlantPosition | undefined>, updatedPlants: Plant[]) {
     const updated = levels.map(item => item.floor === level.floor ? { ...next, floor: level.floor } : item);
@@ -249,6 +252,20 @@ export function HomeScreen({ session, home, plants, latitude, disabled, onSave }
     } catch (issue) { setError(issue instanceof Error ? issue.message : 'Impossible d’ajouter cet étage.'); }
     finally { setAdding(false); }
   }
+  async function deleteFloor() {
+    if (levelActionsBlocked || !confirmFloorDeletion || levels.length <= 1) return;
+    const remaining = levels.filter(item => item.floor !== level.floor);
+    const nextHome = { ...remaining[0], dwelling: base.dwelling, levels: remaining.length > 1 ? remaining.slice(1) : undefined };
+    const positions = Object.fromEntries(plants.map(({ id, position }) => [id, position && validPosition(position, nextHome) ? position : undefined]));
+    setError(''); setAdding(true);
+    try {
+      if (await onSave(nextHome, positions, plants)) {
+        setFloor(remaining.find(item => item.floor === 0)?.floor ?? remaining[0].floor);
+        setFloorToDelete(undefined);
+      } else setError('Le niveau n’a pas pu être supprimé. Réessayez.');
+    } catch (issue) { setError(issue instanceof Error ? issue.message : 'Impossible de supprimer ce niveau.'); }
+    finally { setAdding(false); }
+  }
   return <View style={{ gap: 24 }}>
     <Text accessibilityRole="header" style={styles.title}>Ma maison</Text>
     <View style={styles.card}>
@@ -266,19 +283,27 @@ export function HomeScreen({ session, home, plants, latitude, disabled, onSave }
         <Text style={styles.body}>{base.dwelling === 'apartment' ? 'Appartement · ' + levelLabel(base.floor) : 'Maison'}</Text>
         <ActionButton title="Modifier le logement" secondary disabled={disabled || adding || dirty || analyzing} onPress={() => setConfigure(true)} />
       </View>}
-      {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+      {configure && !!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
     </View>
     {(!configure || !!home) && <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.subtitle}>Plans par niveau</Text>
       <Text style={styles.body}>Importez un plan pour chaque niveau à aménager. Les niveaux sans tracé sont indiqués dans la liste.</Text>
       <View style={styles.row}>{[...levels].sort((a, b) => a.floor - b.floor).map(item =>
-        <ActionButton key={item.floor} title={levelLabel(item.floor) + (item.areas.length || item.walls?.length ? '' : ' · plan à ajouter')} selected={item.floor === level.floor} disabled={disabled || adding || analyzing || dirty || configure} onPress={() => setFloor(item.floor)} />
+        <ActionButton key={item.floor} title={levelLabel(item.floor) + (item.areas.length || item.walls?.length ? '' : ' · plan à ajouter')} selected={item.floor === level.floor} disabled={levelActionsBlocked} onPress={() => { setFloor(item.floor); setFloorToDelete(undefined); setError(''); }} />
       )}</View>
       {!configure && base.dwelling !== 'apartment' && <View style={styles.row}><Input label="Numéro du niveau (0 = rez-de-chaussée)" value={floorNumber} change={setFloorNumber} disabled={disabled || adding || analyzing || dirty} />
         <ActionButton title="Ajouter un niveau" secondary pending={adding} disabled={disabled || analyzing || dirty || !floorNumber.trim()} onPress={() => void addFloor()} />
       </View>}
       {!configure && nextLevel && !!(level.areas.length || level.walls?.length) && <ActionButton title={'Importer le plan suivant · ' + levelLabel(nextLevel.floor)} secondary disabled={disabled || adding || analyzing || dirty} onPress={() => setFloor(nextLevel.floor)} />}
+      {!configure && levels.length > 1 && (confirmFloorDeletion ? <View style={{ gap: 12 }}>
+        <Text style={styles.body} accessibilityLiveRegion="polite">Supprimer le niveau « {levelLabel(level.floor)} » et son plan ? Les fiches des plantes sont conservées et leurs repères sur ce niveau seront retirés.</Text>
+        <View style={styles.row}>
+          <ActionButton title="Annuler" secondary disabled={adding} onPress={() => { setFloorToDelete(undefined); setError(''); }} />
+          <ActionButton title="Confirmer la suppression" danger pending={adding} disabled={levelActionsBlocked} onPress={() => void deleteFloor()} />
+        </View>
+      </View> : <ActionButton title="Supprimer ce niveau" secondary disabled={levelActionsBlocked} onPress={() => { setError(''); setFloorToDelete(level.floor); }} />)}
       {dirty && <Text style={styles.hint}>Enregistrez le niveau en cours avant d’en changer.</Text>}
+      {!configure && !!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
     </View>}
     {!configure && <FloorEditor key={level.floor} session={session} home={level} plants={localPlants} latitude={latitude} disabled={disabled || adding} onSave={saveLevel} onDirty={() => setDirty(true)} onAnalyzing={setAnalyzing} />}
   </View>;
@@ -339,7 +364,8 @@ function FloorEditor({ session, home, plants, latitude, disabled, onSave, onDirt
       const cleared = Object.fromEntries(editedPlants.map(plant => [plant.id, undefined]));
       if (await onSave(next, cleared, editedPlants)) {
         setDraft(next); setMessage(''); setError(''); setDraftPlants(editedPlants); setPositions(cleared); setSelected(''); setImportImage('');
-        setImportResult(`Plan enregistré : ${geometry.walls?.length ?? 0} mur(s) et ${geometry.areas.length} pièce(s) détectés. Sélectionnez une zone dans l’éditeur pour la renommer ou ajuster ses dimensions.`);
+        const outside = geometry.areas.filter(area => area.kind === 'garden').length;
+        setImportResult(`Plan enregistré : ${geometry.areas.length - outside} zone(s) intérieure(s) et ${outside} zone(s) extérieure(s). Sélectionnez une zone dans l’éditeur pour la renommer ou ajuster ses dimensions.`);
       } else setImportError('Le plan détecté n’a pas pu être enregistré. Réessayez.');
     } catch (issue) { setImportError(issue instanceof Error ? issue.message : 'Impossible d’analyser le plan.'); }
     finally { if (mounted.current) { setImporting(false); onAnalyzing(false); } }
@@ -366,7 +392,7 @@ function FloorEditor({ session, home, plants, latitude, disabled, onSave, onDirt
   return <View style={{ gap: 24 }}>
     <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.subtitle}>Importer le plan de ce niveau</Text>
-      <Text style={styles.body}>Choisissez une image de dessus, puis indiquez la largeur extérieure réelle pour placer les murs à l’échelle. L’image est analysée sur le serveur Phytolie et une copie recadrée est conservée pour comparer le tracé.</Text>
+      <Text style={styles.body}>Choisissez une vue de dessus, puis indiquez la largeur réelle entre les murs les plus éloignés. Les terrasses hachurées peuvent être détectées et incluses dans le plan.</Text>
       <ActionButton title="Choisir une image du plan" secondary disabled={blocked} onPress={() => void importPlan()} />
       {!!importImage && <>
         <Image source={{ uri: importImage }} resizeMode="contain" accessibilityLabel="Image du plan à analyser" style={{ width: '100%', height: 200 }} />

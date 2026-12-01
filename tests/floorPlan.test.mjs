@@ -33,10 +33,35 @@ test('An L-shaped room keeps a measurement zone inside its walls', async () => {
   const png = await sharp(Buffer.from(svg)).png().toBuffer();
   const floor = { ...newHome(), ...await reconstructFloor({ image: `data:image/png;base64,${png.toString('base64')}`, widthMeters: 10 }) };
   validateHome(floor);
-  assert.equal(floor.areas.length, 1);
+  assert.equal(floor.areas.length, 1, JSON.stringify(floor.areas));
   const [room] = floor.areas;
   assert.ok(room.x + room.width <= 3.65 || room.y + room.height <= 2.25);
   assert.equal(luxPoints(floor).length, 1);
+});
+
+test('A turning corridor keeps both arms as editable zones', async () => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320"><path fill="white" d="M0 0h480v320H0z"/><path fill="none" stroke="black" stroke-width="6" d="M40 40h400v54H94v186H40z"/></svg>';
+  const png = await sharp(Buffer.from(svg)).png().toBuffer();
+  const floor = { ...newHome(), ...await reconstructFloor({ image: `data:image/png;base64,${png.toString('base64')}`, widthMeters: 10 }) };
+  validateHome(floor);
+  assert.equal(floor.areas.length, 2, JSON.stringify(floor.areas));
+  assert.ok(floor.areas.every(area => area.name.startsWith('Couloir')));
+  assert.ok(floor.areas.some(area => area.width > area.height));
+  assert.ok(floor.areas.some(area => area.height > area.width));
+});
+
+test('A hatched terrace beyond the wall bounds extends the crop without changing the wall scale', async () => {
+  const hatch = Array.from({ length: 25 }, (_, i) => `M${248 + i * 5} 68v192`).join(' ');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320"><path fill="white" d="M0 0h480v320H0z"/><path fill="none" stroke="black" stroke-width="8" d="M40 40h200v240H40z"/><path stroke="#b0b0b0" stroke-width="2" d="${hatch}"/></svg>`;
+  const png = await sharp(Buffer.from(svg)).png().toBuffer();
+  const floor = { ...newHome(), ...await reconstructFloor({ image: `data:image/png;base64,${png.toString('base64')}`, widthMeters: 8 }) };
+  validateHome(floor);
+  assert.equal(floor.areas.filter(area => area.kind === 'room').length, 1);
+  const [terrace] = floor.areas.filter(area => area.kind === 'garden');
+  assert.ok(terrace.x >= 7.7 && terrace.width >= 2);
+  assert.ok(floor.width > 10);
+  assert.ok(Math.max(...floor.walls.map(wall => wall.end.x)) <= 8.001);
+  assert.ok(luxPoints(floor).some(point => point.label === 'Zone extérieure'));
 });
 
 test('Door gaps and light window strokes can close rooms without being exported as walls', async () => {

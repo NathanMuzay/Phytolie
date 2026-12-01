@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Animated, Easing, Platform, StyleSheet } from 'react-native';
 import { useAccessibility } from '../accessibility/AccessibilityProvider';
 
-export function PanelEntrance({ children, direction = 'up', fill = true, variant = 'panel' }: { children: ReactNode; direction?: 'up' | 'left' | 'right'; fill?: boolean; variant?: 'panel' | 'content' }) {
+export function PanelEntrance({ children, direction = 'up', fill = true, variant = 'panel', hidden = false }: { children: ReactNode; direction?: 'up' | 'left' | 'right'; fill?: boolean; variant?: 'panel' | 'content'; hidden?: boolean }) {
   const { settings } = useAccessibility();
   const progress = useRef(new Animated.Value(0)).current;
   useLayoutEffect(() => {
@@ -21,7 +21,7 @@ export function PanelEntrance({ children, direction = 'up', fill = true, variant
   return <Animated.View testID="panel-entrance" style={[fill && styles.panel, !settings.reduceMotion && {
     opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [variant === 'panel' ? .38 : .56, 1] }),
     transform: direction === 'up' ? [{ translateY: offset }] : [{ translateX: offset }],
-  }]}>{children}</Animated.View>;
+  }, hidden && styles.hidden]}>{children}</Animated.View>;
 }
 
-const styles = StyleSheet.create({ panel: { flex: 1 } });
+const styles = StyleSheet.create({ panel: { flex: 1 }, hidden: { display: 'none' } });
