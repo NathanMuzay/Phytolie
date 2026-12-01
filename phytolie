@@ -1,10 +1,51 @@
 #!/usr/bin/env bash
 set -e
 
+node_supports_typescript() {
+  "$1" --experimental-strip-types -e 'require("node:module").stripTypeScriptTypes("const value: number = 1")' >/dev/null 2>&1
+}
+
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
-if ! command -v npm >/dev/null 2>&1 && command -v npm.cmd >/dev/null 2>&1; then
-  exec cmd.exe //d //c npm.cmd run dev
-fi
+case "$#:${1:-}" in
+  0:)
+    if [[ -n ${WSL_DISTRO_NAME:-} && $PWD == /mnt/[a-z]/* ]] && command -v cmd.exe >/dev/null 2>&1; then
+      set -- -wi
+    elif ! command -v npm >/dev/null 2>&1 && command -v npm.cmd >/dev/null 2>&1; then
+      set -- -wi
+    fi
+    ;;
+  1:-wi|1:-li) ;;
+  *)
+    printf 'Usage : ./phytolie [-wi|-li]\n' >&2
+    exit 2
+    ;;
+esac
+
+case "${1:-}" in
+  -wi)
+    if ! command -v cmd.exe >/dev/null 2>&1; then
+      printf 'Le mode -wi nécessite cmd.exe (Git Bash ou WSL avec interopérabilité Windows).\n' >&2
+      exit 1
+    fi
+    export MSYS2_ARG_CONV_EXCL='*'
+    exec cmd.exe /d /c npm.cmd run dev
+    ;;
+  -li)
+    if [[ $(uname -s) != Linux ]] || ! command -v npm >/dev/null 2>&1 ||
+      ! node -e 'process.exit(process.platform === "linux" ? 0 : 1)' 2>/dev/null; then
+      printf 'Le mode -li nécessite Bash, Node.js et npm installés sous Linux ou WSL.\n' >&2
+      exit 1
+    fi
+    if ! node_supports_typescript node; then
+      if [[ -x ${HOME}/.local/bin/node ]] && node_supports_typescript "${HOME}/.local/bin/node"; then
+        export PATH="${HOME}/.local/bin:${PATH}"
+      else
+        printf 'Le mode -li nécessite un Node.js Linux 22.13 ou plus récent avec le support TypeScript intégré.\n' >&2
+        exit 1
+      fi
+    fi
+    ;;
+esac
 
 exec npm run dev

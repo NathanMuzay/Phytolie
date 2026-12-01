@@ -18,6 +18,12 @@ npm run dev
 
 Depuis Git Bash sous Windows, ou Bash sous macOS ou Linux, vous pouvez aussi lancer le projet avec `./phytolie` après avoir installé les dépendances (`npm.cmd ci` sous Windows, `npm ci` sous macOS et Linux).
 
+Depuis WSL, pour un projet situé sur un disque Windows monté sous `/mnt/`, `./phytolie` utilise Node.js et les dépendances Windows. Si besoin, installez les dépendances depuis WSL avec `cmd.exe /d /c npm.cmd ci`.
+
+Utilisez `./phytolie -wi` pour forcer Node.js côté Windows ou `./phytolie -li` pour forcer Node.js côté Linux. Pour `-li`, utilisez un Node.js avec le support TypeScript intégré et des dépendances installées sous Linux avec `npm ci`.
+
+Si le Node.js fourni par WSL renvoie `ERR_NO_TYPESCRIPT`, `-li` essaie aussi le binaire `~/.local/bin/node` s’il prend en charge TypeScript.
+
 `npm ci` installe les dépendances. `npm run dev` démarre le serveur de comptes et Expo dans le même terminal. Ouvrez [Phytolie](http://127.0.0.1:8081), puis connectez-vous ou créez un compte local. Arrêtez les deux serveurs avec `Ctrl+C`.
 
 Le fichier `.env` est facultatif pour le carnet. Pour activer la reconnaissance par photo, copiez `.env.example` vers `.env`, renseignez `PLANT_ID_API_KEY` et relancez. Les ports locaux sont 8081 pour Expo et 8787 pour l’API. Vous pouvez les changer via `FOLIA_WEB_PORT` et `API_PORT` dans `.env`.

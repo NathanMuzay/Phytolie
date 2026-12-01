@@ -28,6 +28,17 @@ test('A blank plan or a width without a usable scale is rejected', async () => {
   await assert.rejects(reconstructFloor({ image, widthMeters: 0 }), { status: 400 });
 });
 
+test('An L-shaped room keeps a measurement zone inside its walls', async () => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320"><path fill="white" d="M0 0h480v320H0z"/><path fill="none" stroke="black" stroke-width="8" d="M40 40h400v90H185v150H40z"/></svg>';
+  const png = await sharp(Buffer.from(svg)).png().toBuffer();
+  const floor = { ...newHome(), ...await reconstructFloor({ image: `data:image/png;base64,${png.toString('base64')}`, widthMeters: 10 }) };
+  validateHome(floor);
+  assert.equal(floor.areas.length, 1);
+  const [room] = floor.areas;
+  assert.ok(room.x + room.width <= 3.65 || room.y + room.height <= 2.25);
+  assert.equal(luxPoints(floor).length, 1);
+});
+
 test('Door gaps and light window strokes can close rooms without being exported as walls', async () => {
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320"><path fill="white" d="M0 0h480v320H0z"/><path fill="none" stroke="black" stroke-width="8" d="M40 40h400v240H40v-85 M40 125V40 M240 40v90 M240 164v116"/><path stroke="#a0a0a0" stroke-width="2" d="M40 125v70"/></svg>';
   const png = await sharp(Buffer.from(svg)).png().toBuffer();

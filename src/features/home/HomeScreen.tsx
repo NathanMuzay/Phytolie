@@ -93,10 +93,12 @@ export function PlanCanvas({ home, positions = [], onPoint, drawMode, onDraw, di
   }), [drawing, moving, interacting, sx, sy, home, onDraw, onPoint]);
   if (!validDimensions) return <Text style={styles.body}>Renseignez des dimensions positives pour afficher le plan.</Text>;
   return <View style={{ gap: 8 }}><View {...responder.panHandlers} style={Platform.OS === 'web' && interacting ? ({ touchAction: 'none' } as ViewStyle) : undefined}><Pressable accessibilityRole="button" aria-disabled={disabled || (!drawing && !moving && !onPoint)} accessibilityLabel={drawMode ? "Plan du logement : glisser pour dessiner une zone. La saisie des coordonnées reste disponible." : placementMode ? "Plan du logement : toucher, cliquer ou glisser pour placer la plante. Échap annule le déplacement." : "Plan du logement : toucher pour sélectionner un emplacement. Les coordonnées peuvent aussi être saisies dans le formulaire."} onLayout={e => setWidth(e.nativeEvent.layout.width)} onPress={e => { if (!drawMode && !placementMode && !disabled && onPoint) onPoint({ x: Math.round(e.nativeEvent.locationX / sx * 10) / 10, y: Math.round(e.nativeEvent.locationY / sy * 10) / 10 }); }} style={[styles.canvas, { height, ...(Platform.OS === 'web' ? { cursor: drawing ? 'crosshair' : moving ? movingPoint ? 'grabbing' : 'grab' : 'pointer' } : {}) } as ViewStyle]}>
-    {home.background && <View pointerEvents="none" style={StyleSheet.absoluteFill}><Image source={{ uri: home.background }} resizeMode="stretch" style={[StyleSheet.absoluteFill, { opacity: .4 }]} /></View>}
+    {home.background && <View pointerEvents="none" style={StyleSheet.absoluteFill}><Image source={{ uri: home.background }} resizeMode="stretch" style={[StyleSheet.absoluteFill, { opacity: .65 }]} /></View>}
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      {Array.from({ length: Math.min(100, Math.floor(home.width)) }, (_, x) => <View key={`x${x}`} style={{ position: 'absolute', left: x * sx, top: 0, bottom: 0, borderLeftWidth: 1, borderColor: '#D8D4BF60' }} />)}
-      {Array.from({ length: Math.min(100, Math.floor(home.height)) }, (_, y) => <View key={`y${y}`} style={{ position: 'absolute', top: y * sy, left: 0, right: 0, borderTopWidth: 1, borderColor: '#D8D4BF60' }} />)}
+      {(!home.background || drawing) && <>
+        {Array.from({ length: Math.min(100, Math.floor(home.width)) }, (_, x) => <View key={`x${x}`} style={{ position: 'absolute', left: x * sx, top: 0, bottom: 0, borderLeftWidth: 1, borderColor: '#D8D4BF60' }} />)}
+        {Array.from({ length: Math.min(100, Math.floor(home.height)) }, (_, y) => <View key={`y${y}`} style={{ position: 'absolute', top: y * sy, left: 0, right: 0, borderTopWidth: 1, borderColor: '#D8D4BF60' }} />)}
+      </>}
       {home.areas.filter(a => [a.x, a.y, a.width, a.height].every(Number.isFinite)).map(a => <View key={a.id} style={{ position: 'absolute', left: a.x * sx, top: a.y * sy, width: a.width * sx, height: a.height * sy, borderWidth: a.id === selectedAreaId ? 3 : 2, borderColor: a.id === selectedAreaId ? palette.terracotta : palette.olive, backgroundColor: appearance.highContrast ? a.kind === 'garden' ? palette.sage : palette.surface : a.kind === 'garden' ? `${palette.sage}55` : `${palette.surface}40` }}><Text style={[styles.mapLabel, { padding: 5 }]}>{a.kind === 'garden' ? 'Jardin · ' : ''}{a.name}</Text>
         {a.windows.map(w => { const horizontal = w.wall === 'top' || w.wall === 'bottom'; return <View key={w.id} style={{ position: 'absolute', backgroundColor: appearance.highContrast ? '#17465E' : '#468399', width: horizontal ? w.width * sx : 5, height: horizontal ? 5 : w.width * sy, left: w.wall === 'right' ? a.width * sx - 5 : horizontal ? (w.offset - w.width / 2) * sx : -2, top: w.wall === 'bottom' ? a.height * sy - 5 : horizontal ? -2 : (w.offset - w.width / 2) * sy }} />; })}
       </View>)}
@@ -337,7 +339,7 @@ function FloorEditor({ session, home, plants, latitude, disabled, onSave, onDirt
       const cleared = Object.fromEntries(editedPlants.map(plant => [plant.id, undefined]));
       if (await onSave(next, cleared, editedPlants)) {
         setDraft(next); setMessage(''); setError(''); setDraftPlants(editedPlants); setPositions(cleared); setSelected(''); setImportImage('');
-        setImportResult(`Plan enregistré : ${geometry.walls?.length ?? 0} mur(s) et ${geometry.areas.length} pièce(s) détectés. Vérifiez le tracé et les fenêtres proposées dans l’éditeur.`);
+        setImportResult(`Plan enregistré : ${geometry.walls?.length ?? 0} mur(s) et ${geometry.areas.length} pièce(s) détectés. Sélectionnez une zone dans l’éditeur pour la renommer ou ajuster ses dimensions.`);
       } else setImportError('Le plan détecté n’a pas pu être enregistré. Réessayez.');
     } catch (issue) { setImportError(issue instanceof Error ? issue.message : 'Impossible d’analyser le plan.'); }
     finally { if (mounted.current) { setImporting(false); onAnalyzing(false); } }

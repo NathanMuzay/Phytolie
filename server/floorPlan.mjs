@@ -111,13 +111,41 @@ function roomBarriers(segments, pixels, width, height) {
   return barriers;
 }
 
-function enclosedRooms(mask, width, height) {
+function largestRoomRectangle(mask, width, bounds, minimum) {
+  const { left, right, top, bottom } = bounds;
+  const columns = right - left + 1;
+  const heights = new Int32Array(columns + 1);
+  const stack = new Int32Array(columns);
+  let best;
+  let bestArea = 0;
+  // Each row gives the heights of uninterrupted columns in this room.
+  for (let y = top; y <= bottom; y++) {
+    let size = 0;
+    for (let column = 0; column <= columns; column++) {
+      if (column < columns) heights[column] = mask[y * width + left + column] === 2 ? heights[column] + 1 : 0;
+      while (size && heights[stack[size - 1]] > heights[column]) {
+        const height = heights[stack[--size]];
+        const start = size ? stack[size - 1] + 1 : 0;
+        const width = column - start;
+        if (width >= minimum && height >= minimum && width * height > bestArea) {
+          best = { x: left + start, y: y - height + 1, width, height };
+          bestArea = width * height;
+        }
+      }
+      if (column < columns) stack[size++] = column;
+    }
+  }
+  return best;
+}
+
+function enclosedRooms(mask, width, height, scale) {
   const queue = new Int32Array(mask.length);
   const rooms = [];
+  const minimum = Math.max(8, Math.ceil(.5 / scale));
   for (let index = 0; index < mask.length; index++) {
     if (mask[index]) continue;
     let tail = 0, left = width, right = 0, top = height, bottom = 0;
-    const push = id => { if (!mask[id]) { mask[id] = 1; queue[tail++] = id; } };
+    const push = id => { if (!mask[id]) { mask[id] = 2; queue[tail++] = id; } };
     push(index);
     for (let head = 0; head < tail; head++) {
       const id = queue[head], x = id % width, y = Math.floor(id / width);
@@ -128,10 +156,11 @@ function enclosedRooms(mask, width, height) {
       if (y > 0) push(id - width);
       if (y < height - 1) push(id + width);
     }
-    const w = right - left + 1, h = bottom - top + 1;
-    if (left > 0 && top > 0 && right < width - 1 && bottom < height - 1 && w >= 15 && h >= 15 && tail >= w * h * .9) {
-      rooms.push({ x: left, y: top, width: w, height: h });
+    if (left > 0 && top > 0 && right < width - 1 && bottom < height - 1 && right - left + 1 >= minimum && bottom - top + 1 >= minimum) {
+      const room = largestRoomRectangle(mask, width, { left, right, top, bottom }, minimum);
+      if (room && room.width * room.height * scale ** 2 >= .5) rooms.push(room);
     }
+    for (let i = 0; i < tail; i++) mask[queue[i]] = 1;
   }
   return rooms;
 }
@@ -218,10 +247,8 @@ export async function reconstructFloor(input) {
   const barriers = roomBarriers([...segments, ...lighter], raster.data, width, height);
   const point = p => ({ x: (p.x - x0) * scale, y: (p.y - y0) * scale });
   const walls = segments.map(w => ({ id: randomUUID(), start: point(w.start), end: point(w.end), thickness: Math.min(1, Math.max(.05, w.thickness * scale)) }));
-  const areas = enclosedRooms(barriers, width, height)
-    .filter(r => r.x >= x0 && r.y >= y0 && r.x + r.width <= x1 && r.y + r.height <= y1 &&
-      Math.min(r.width, r.height) * scale >= .75)
-    .filter((r, i, all) => !all.some((s, j) => j !== i && r.x < s.x + s.width && s.x < r.x + r.width && r.y < s.y + s.height && s.y < r.y + r.height))
+  const areas = enclosedRooms(barriers, width, height, scale)
+    .filter(r => r.x >= x0 && r.y >= y0 && r.x + r.width <= x1 && r.y + r.height <= y1)
     .slice(0, 60)
     .map((r, i) => ({ id: randomUUID(), name: `Pièce ${i + 1}`, kind: 'room', ...point(r), width: r.width * scale, height: r.height * scale, windows: [], shade: 'none' }));
   const left = Math.floor(x0), top = Math.floor(y0);
