@@ -48,6 +48,33 @@ export function Reveal({ children, index = 0, delay = 0, distance = 18, scale = 
   }, web && blur && { filter: progress.interpolate({ inputRange: [0, 1], outputRange: ['blur(6px)', 'blur(0px)'] }) } as object]}>{children}</Animated.View>;
 }
 
+/**
+ * Page change: the new page grows out of the tapped navigation item like sap spreading
+ * through a leaf. A luminous rim runs ahead of the reveal, and the page rises and unblurs.
+ * `originX`/`originY` are percentages of the page box.
+ */
+export function OrganicTransition({ children, originX = 50, originY = 0, hidden = false }: { children: ReactNode; originX?: number; originY?: number; hidden?: boolean }) {
+  const enabled = useMotionEnabled();
+  const colors = useThemePalette();
+  const progress = useRef(new Animated.Value(enabled ? 0 : 1)).current;
+  const [done, setDone] = useState(!enabled);
+  useEffect(() => {
+    if (!enabled) { progress.setValue(1); setDone(true); return; }
+    const animation = Animated.timing(progress, { toValue: 1, duration: 820, easing: Easing.bezier(.22, .9, .24, 1), useNativeDriver: native });
+    animation.start(({ finished }) => { if (finished) setDone(true); });
+    return () => animation.stop();
+  }, [enabled, progress]);
+  const at = `at ${originX}% ${originY}%`;
+  const reveal = (lead: number) => progress.interpolate({ inputRange: [0, 1], outputRange: [`ellipse(${lead}% ${lead}% ${at})`, `ellipse(${170 + lead}% ${190 + lead}% ${at})`] });
+  return <Animated.View style={[styles.fill, hidden && styles.hidden]}>
+    {!done && web && <Animated.View pointerEvents="none" aria-hidden style={[StyleSheet.absoluteFill, { backgroundColor: colors.olive, opacity: progress.interpolate({ inputRange: [0, .6, 1], outputRange: [.22, .1, 0] }), clipPath: reveal(6) } as object]} />}
+    <Animated.View style={[styles.fill, !done && {
+      opacity: native ? progress.interpolate({ inputRange: [0, .5, 1], outputRange: [0, 1, 1] }) : 1,
+      transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [originY > 50 ? -26 : 26, 0] }) }, { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [.985, 1] }) }],
+    }, !done && web && { clipPath: reveal(0), filter: progress.interpolate({ inputRange: [0, .7, 1], outputRange: ['blur(10px)', 'blur(0px)', 'blur(0px)'] }) } as object]}>{children}</Animated.View>
+  </Animated.View>;
+}
+
 /** Heading whose words rise one after another out of a clipping line (SplitText / BlurText). */
 export function SplitHeading({ text, style, delay = 0 }: { text: string; style: StyleProp<TextStyle>; delay?: number }) {
   const enabled = useMotionEnabled();
@@ -212,12 +239,13 @@ export function AmbientBackground() {
   const blob = (color: string, size: number, opacity: number) => ({ width: size, height: size, borderRadius: size / 2, backgroundColor: color, opacity, filter: 'blur(90px)' }) as ViewStyle;
   return <Animated.View pointerEvents="none" aria-hidden style={[StyleSheet.absoluteFill, styles.ambient]}>
     <Animated.View style={[styles.blob, { top: -160, left: -120 }, blob(colors.sage, 520, settings.darkMode ? .5 : .9), { transform: [{ translateX: wave(80, 140) }, { translateY: wave(40, -30) }] }]} />
-    <Animated.View style={[styles.blob, { top: 120, right: -180 }, blob(colors.terracotta, 420, settings.darkMode ? .12 : .1), { transform: [{ translateX: wave(-100, -40) }, { translateY: wave(70, 120) }] }]} />
+    <Animated.View style={[styles.blob, { top: 120, right: -180 }, blob(colors.dew, 420, settings.darkMode ? .14 : .12), { transform: [{ translateX: wave(-100, -40) }, { translateY: wave(70, 120) }] }]} />
     <Animated.View style={[styles.blob, { bottom: -200, left: '30%' }, blob(colors.olive, 460, settings.darkMode ? .14 : .1), { transform: [{ translateX: wave(60, -90) }, { translateY: wave(-60, -20) }] }]} />
   </Animated.View>;
 }
 
 const styles = StyleSheet.create({
+  fill: { flex: 1 }, hidden: { display: 'none' },
   words: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline' },
   wordClip: { overflow: 'hidden', paddingBottom: 4, marginBottom: -4 },
   ring: { borderRadius: 999, borderWidth: 2 },

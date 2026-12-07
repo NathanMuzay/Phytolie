@@ -62,7 +62,7 @@ function PreferencesScreen({ account, onClose }: { account?: AccountPreferences;
     </View>}
     {category === 'Apparence' && <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.heading}>Apparence</Text>
-      <View style={styles.setting}><Text style={[styles.body, { flex: 1 }]}>Mode sombre</Text><Switch accessibilityLabel="Mode sombre" value={settings.darkMode} disabled={!ready} onValueChange={darkMode => update({ darkMode })} trackColor={{ false: colors.line, true: colors.olive }} /></View>
+      <View style={styles.setting}><Text style={[styles.body, { flex: 1 }]}>Nuit profonde (surfaces plus sombres)</Text><Switch accessibilityLabel="Nuit profonde" value={settings.darkMode} disabled={!ready} onValueChange={darkMode => update({ darkMode })} trackColor={{ false: colors.line, true: colors.olive }} /></View>
       {settings.highContrast && <Text style={styles.hint}>Le contraste renforcé utilise sa propre palette.</Text>}
     </View>}
     {category === 'Lecture' && <>

@@ -4,15 +4,16 @@ import { useAccessibility } from '../accessibility/AccessibilityProvider';
 import { readableTextMetrics } from '../accessibility/accessibility';
 
 import { palette, contrastPalette, darkPalette } from './appearance';
-export { palette } from './appearance';
+export { palette, night } from './appearance';
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 };
 export function useThemePalette() {
   const { settings } = useAccessibility();
   return settings.highContrast ? contrastPalette : settings.darkMode ? darkPalette : palette;
 }
 export const fonts = {
-  editorial: Platform.select({ web: 'Georgia, serif', ios: 'Georgia', default: 'serif' }),
-  annotation: Platform.select({ web: 'monospace', ios: 'Menlo', default: 'monospace' }),
+  // A fine, tightly tracked system grotesque: no web font download, nothing sent to a font CDN.
+  editorial: Platform.select({ web: '"Segoe UI Variable Display", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Helvetica Neue", system-ui, sans-serif', ios: 'System', default: 'sans-serif' }),
+  annotation: Platform.select({ web: '"Segoe UI Variable Text", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Helvetica Neue", system-ui, sans-serif', ios: 'System', default: 'sans-serif' }),
 };
 export const botanicalPhoto = require('../../../assets/botanical/monstera.jpg');
 

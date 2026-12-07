@@ -3,6 +3,7 @@ import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActionFeedback } from '../../shared/ui/ActionFeedback';
 import { ActionButton } from '../../shared/ui/ActionButton';
+import { useWaterSplash } from '../../shared/ui/WaterSplash';
 import { plantDisplayName, daysUntil } from '../../shared/model';
 import { fonts, palette, useReadableStyles } from '../../shared/ui/theme';
 import { loadGuestGarden, waterGuestPlant, type SharedGarden } from '../accounts/accountApi';
@@ -12,6 +13,7 @@ import { PrivacyScreen } from '../privacy/PrivacyScreen';
 
 export function GuestCareScreen({ invitation, onExit }: { invitation: string; onExit: () => void }) {
   const styles = useReadableStyles(baseStyles);
+  const splashWater = useWaterSplash();
   const [garden, setGarden] = useState<SharedGarden | null>(null);
   const [loading, setLoading] = useState(true), [savingPlant, setSavingPlant] = useState<string>();
   const busy = !!savingPlant;
@@ -44,7 +46,7 @@ export function GuestCareScreen({ invitation, onExit }: { invitation: string; on
     writing.current = true; const current = ++serial.current; setSavingPlant(plantId); setMessage(''); setError('');
     try {
       const next = await waterGuestPlant(invitation, plantId);
-      if (mounted.current && current === serial.current) { setGarden(next); setMessage('Arrosage enregistré dans le jardin du propriétaire.'); }
+      if (mounted.current && current === serial.current) { setGarden(next); splashWater(); setMessage('Arrosage enregistré dans le jardin du propriétaire.'); }
     } catch (error) {
       if (mounted.current && current === serial.current) { setGarden(null); setError(error instanceof Error ? error.message : 'Arrosage impossible. Actualisez avant de réessayer.'); }
     } finally { writing.current = false; if (mounted.current) setSavingPlant(undefined); }

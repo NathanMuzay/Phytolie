@@ -1,10 +1,13 @@
 import { invitationCode } from '../caretakers/invitation';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { botanicalPhoto, palette, fonts, useReadableStyles, useThemePalette } from '../../shared/ui/theme';
+import { night, palette, fonts, useReadableStyles, useThemePalette } from '../../shared/ui/theme';
+import { Canopy } from '../../shared/ui/Canopy';
+import { GrowingPlant } from '../../shared/ui/GrowingPlant';
+import { SplitHeading } from '../../shared/ui/motion';
 import { ActionButton } from '../../shared/ui/ActionButton';
 import { useAccessibility } from '../../shared/accessibility/AccessibilityProvider';
 import { useRef, useState } from 'react';
-import { Image, ScrollView, Text, TextInput, Pressable, StyleSheet, KeyboardAvoidingView, Platform, View, useWindowDimensions, type TextInputInstance } from 'react-native';
+import { ScrollView, Text, TextInput, Pressable, StyleSheet, KeyboardAvoidingView, Platform, View, useWindowDimensions, type TextInputInstance } from 'react-native';
 import { authenticate, type AccountSession } from './accountApi';
 export function AccountScreen({ onConnected, onPreferences, onPrivacy, onOpenInvitation }: { onOpenInvitation: (code: string) => void; onPrivacy: () => void; onConnected: (session: AccountSession) => void; onPreferences: () => void }) {
   const styles = useReadableStyles(baseStyles);
@@ -25,6 +28,11 @@ export function AccountScreen({ onConnected, onPreferences, onPrivacy, onOpenInv
   function errorFor(field: typeof invalidField) {
     return error && invalidField === field ? <Text accessibilityRole="alert" style={styles.fieldError}>{error}</Text> : null;
   }
+  // The seedling grows as the form fills in, and flowers once every field is valid.
+  const emailOk = /^[^s@]+@[^s@]+.[^s@]+$/.test(email.trim());
+  const passwordOk = password.length >= 12;
+  const growthSteps = [emailOk ? 1 : email ? .35 : 0, Math.min(password.length / 12, 1), ...(mode === 'register' ? [passwordOk && confirmation === password ? 1 : confirmation ? .35 : 0] : [])];
+  const growth = growthSteps.reduce((sum, step) => sum + step, 0) / growthSteps.length;
   function changeMode(next: 'login' | 'register') { setMode(next); clearError(); setPassword(''); setConfirmation(''); setShowPassword(false); }
   async function submit() {
     if (busy) return;
@@ -37,10 +45,11 @@ export function AccountScreen({ onConnected, onPreferences, onPrivacy, onOpenInv
     finally { setBusy(false); }
   }
   return <SafeAreaView style={styles.page}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={[styles.content, wide && styles.contentWide]} keyboardShouldPersistTaps="handled">
-    <View style={[styles.welcome, wide && styles.welcomeWide]}>
-      <Text style={styles.brand}>Phytolie<Text style={styles.dot}>.</Text></Text>
-      {wide ? <><View style={styles.welcomeCopy}><Text style={styles.welcomeTitle}>Un peu de nature.{'\n'}Beaucoup d’attention.</Text><Text style={styles.welcomeText}>Vos plantes, leurs besoins et les bons gestes, réunis au même endroit.</Text></View><Image source={botanicalPhoto} resizeMode="contain" accessibilityLabel="Composition botanique de monstera en pot" style={styles.photo} /></> : <Text style={styles.small}>Votre jardin au quotidien.</Text>}
-    </View>
+    {wide ? <Canopy side="full" seed={11} style={styles.welcomeWide}>
+      <Text style={[styles.brand, { color: night.text }]}>Phytolie<Text style={{ color: night.glow }}>.</Text></Text>
+      <View style={styles.plantStage}><GrowingPlant progress={growth} height={330} /></View>
+      <View style={styles.welcomeCopy}><SplitHeading text="Chaque plante a son rythme. Phytolie le retient pour vous." style={styles.welcomeTitle} delay={200} /><Text style={styles.welcomeText}>Arrosages, rempotages, lumière de chaque pièce : vos plantes et leurs prochains soins au même endroit.</Text></View>
+    </Canopy> : <View style={styles.welcomeRow}><View style={styles.welcome}><Text style={styles.brand}>Phytolie<Text style={styles.dot}>.</Text></Text><Text style={styles.small}>Le carnet de soins de vos plantes.</Text></View><GrowingPlant progress={growth} height={150} /></View>}
     <View style={[styles.form, wide && styles.formWide]}>
       <ActionButton title="J’ai reçu un accès à un jardin" secondary disabled={busy} onPress={() => setShowInvitation(value => !value)} />
       {showInvitation && <View style={styles.field}><Text style={styles.text}>Collez le lien ou le code reçu pour ouvrir le jardin sans connexion.</Text><Text style={styles.label}>Lien ou code du jardin partagé</Text><TextInput accessibilityLabel="Lien ou code du jardin partagé" editable={!busy} value={invitationInput} onChangeText={setInvitationInput} autoCapitalize="none" autoCorrect={false} style={styles.input} aria-invalid={invalidField === 'invitation'} />{errorFor('invitation')}<ActionButton title="Ouvrir le jardin partagé" secondary disabled={busy} onPress={() => { const code = invitationCode(invitationInput); if (!code) { fieldError('invitation', 'Lien ou code invalide. Copiez le lien complet reçu.'); return; } onOpenInvitation(code); }} /></View>}
@@ -59,6 +68,6 @@ export function AccountScreen({ onConnected, onPreferences, onPrivacy, onOpenInv
 }
 const baseStyles = StyleSheet.create({
   page: { flex: 1, backgroundColor: palette.paper }, content: { flexGrow: 1, padding: 24, paddingTop: 32, gap: 28, width: '100%', maxWidth: 620, alignSelf: 'center' }, contentWide: { maxWidth: 1360, flexDirection: 'row', padding: 36, gap: 72, alignItems: 'center' },
-  welcome: { gap: 8 }, welcomeWide: { flex: 1, alignSelf: 'stretch', backgroundColor: palette.sage, borderRadius: 28, padding: 40, gap: 24, justifyContent: 'space-between' }, brand: { fontFamily: fonts.editorial, fontSize: 42, color: palette.olive, letterSpacing: -1.8 }, dot: { color: palette.terracotta }, welcomeCopy: { gap: 16 }, welcomeTitle: { fontFamily: fonts.editorial, fontSize: 38, lineHeight: 44, color: palette.ink, letterSpacing: -1.3 }, welcomeText: { fontSize: 14, lineHeight: 23, color: palette.muted }, photo: { width: '100%', height: 235, borderRadius: 120 },
+  welcome: { gap: 8, flexShrink: 1 }, plantStage: { alignItems: 'center', flex: 1, justifyContent: 'flex-end' }, welcomeRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12 }, welcomeWide: { flex: 1.2, alignSelf: 'stretch', minHeight: 640, borderRadius: 36, padding: 48, gap: 24, justifyContent: 'space-between' }, brand: { fontFamily: fonts.editorial, fontSize: 40, fontWeight: '600', color: palette.ink, letterSpacing: -1.8 }, dot: { color: palette.dew }, welcomeCopy: { gap: 20, maxWidth: 560 }, welcomeTitle: { fontFamily: fonts.editorial, fontSize: 52, lineHeight: 56, fontWeight: '300', color: night.text, letterSpacing: -2.2 }, welcomeText: { fontSize: 15, lineHeight: 24, color: night.soft, maxWidth: 440 },
   form: { gap: 22 }, formWide: { flex: 1, maxWidth: 480, paddingVertical: 24 }, tabs: { flexDirection: 'row', borderRadius: 14, padding: 5, backgroundColor: palette.sage, gap: 6 }, tab: { flex: 1, minHeight: 44, padding: 12, alignItems: 'center', justifyContent: 'center', borderRadius: 10 }, tabActive: { backgroundColor: palette.surface }, tabText: { color: palette.muted, fontSize: 14 }, tabActiveText: { color: palette.ink, fontWeight: '600' }, intro: { gap: 12 }, title: { fontFamily: fonts.editorial, fontSize: 34, lineHeight: 40, color: palette.ink, letterSpacing: -.9 }, text: { fontSize: 14, lineHeight: 22, color: palette.muted }, field: { gap: 9 }, label: { fontSize: 13, fontWeight: '600', color: palette.ink }, input: { backgroundColor: palette.surface, minHeight: 52, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: palette.line, color: palette.ink, fontSize: 16 }, passwordRow: { flexDirection: 'row', alignItems: 'center', gap: 8 }, passwordInput: { flex: 1, minWidth: 0 }, reveal: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 8 }, revealText: { color: palette.olive, fontSize: 12 }, small: { color: palette.muted, fontSize: 11, lineHeight: 18 }, session: { fontSize: 11, lineHeight: 18, color: palette.muted }, footer: { borderTopWidth: 1, borderColor: palette.line, paddingTop: 16, gap: 16 }, accessibility: { minHeight: 48, justifyContent: 'center', gap: 5 }, accessibilityText: { color: palette.olive, fontSize: 13, fontWeight: '600' }, fieldError: { color: palette.danger, fontSize: 14, lineHeight: 20 }, error: { color: palette.danger, fontSize: 14, lineHeight: 22, padding: 14, borderWidth: 1, borderColor: palette.danger, borderRadius: 12 },
 });

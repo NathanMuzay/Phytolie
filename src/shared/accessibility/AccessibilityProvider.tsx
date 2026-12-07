@@ -40,11 +40,11 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     const sheet = document.createElement('style');
-    const highlight = settings.highContrast ? '#000000' : settings.darkMode ? darkPalette.olive : palette.forest;
+    const highlight = settings.highContrast ? '#000000' : settings.darkMode ? darkPalette.olive : palette.olive;
     sheet.textContent = `
-      :root { color-scheme: ${settings.darkMode && !settings.highContrast ? 'dark' : 'light'}; }
+      :root { color-scheme: ${settings.highContrast ? 'light' : 'dark'}; }
       @media (hover: hover) and (pointer: fine) {
-        :is(button, a, [role="button"], [role="link"], [role="tab"], [role="switch"]):not([aria-disabled="true"]):not(:disabled):hover {
+        :is(button, a, [role="button"], [role="link"], [role="tab"], [role="switch"]):not([aria-disabled="true"]):not(:disabled):not([data-hover="lift"]):hover {
           cursor: pointer;
           outline: 2px solid ${highlight};
           outline-offset: 2px;

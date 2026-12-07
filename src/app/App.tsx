@@ -16,7 +16,8 @@ import { CollectionScreen } from '../features/plants/CollectionScreen';
 import { PanelEntrance } from '../shared/ui/PanelEntrance';
 import { ActionFeedback } from '../shared/ui/ActionFeedback';
 import { ActionButton as Button } from '../shared/ui/ActionButton';
-import { AmbientBackground, Reveal, SplitHeading } from '../shared/ui/motion';
+import { WaterSplashProvider, useWaterSplash } from '../shared/ui/WaterSplash';
+import { AmbientBackground, OrganicTransition, Reveal, SplitHeading } from '../shared/ui/motion';
 import { type Page } from './navigation';
 import { PlantVisual } from '../features/plants/PlantVisual';
 import { TasksScreen } from '../features/plants/TasksScreen';
@@ -54,6 +55,13 @@ type Form = typeof initialForm;
 type FormField = Exclude<keyof Form, 'botanicalImage'>;
 type InvalidField = FormField | 'lastWatered' | 'depth' | 'substrate';
 
+// Pages grow out of the navigation item that opened them (header on wide screens, bottom bar on phones).
+function transitionOrigin(tab: string, bottomNav: boolean) {
+  const order = ['garden', 'tasks', 'home'];
+  const index = order.includes(tab) ? order.indexOf(tab) : 3;
+  return bottomNav ? { originX: 12 + index * 25, originY: 100 } : { originX: 30 + index * 14, originY: 0 };
+}
+
 function PagePanel({ visible, children, onRequestClose, animationType, dialog }: React.ComponentProps<typeof Modal> & { dialog?: boolean }) {
   const { settings } = useAccessibility();
   if (Platform.OS !== 'web') return <Modal visible={visible} onRequestClose={onRequestClose} animationType={settings.reduceMotion ? 'none' : animationType}><SafeAreaProvider>{visible && <PanelEntrance>{children}</PanelEntrance>}</SafeAreaProvider></Modal>;
@@ -70,7 +78,7 @@ function Field({ label, value, onChange, numeric = false, placeholder = '', erro
 }
 
 export default function App() {
-  return <SafeAreaProvider initialMetrics={initialWindowMetrics}><AccessibilityProvider><AppContent /></AccessibilityProvider></SafeAreaProvider>;
+  return <SafeAreaProvider initialMetrics={initialWindowMetrics}><AccessibilityProvider><WaterSplashProvider><AppContent /></WaterSplashProvider></AccessibilityProvider></SafeAreaProvider>;
 }
 
 function AppContent() {
@@ -118,6 +126,7 @@ function AppContent() {
 
 function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }: { page: Page; navigate: (page: Page) => void; account: AccountSession; onOpenInvitation: (code: string) => void; onDisconnected: () => void }) {
   const palette = useThemePalette();
+  const splashWater = useWaterSplash();
   const styles = useReadableStyles(baseStyles);
   const { width } = useWindowDimensions();
   const { settings: appearance } = useAccessibility();
@@ -459,6 +468,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
         return { ...p, irrigation: { ...(p.irrigation || { ...defaultIrrigation, automatic: false }), moisture: kind, checkedAt } };
       });
       if (await save({ ...garden, plants })) {
+        if (kind === 'water') splashWater();
         setNotice(kind === 'water' ? `Arrosage de ${plantDisplayName(plant)} enregistré.` : kind === 'moist'
           ? 'Terreau humide noté. Prochaine vérification demain.'
           : 'Terreau sec noté. Consultez la dose et vérifiez le drainage.', 'success');
@@ -476,10 +486,10 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
     lastWatered: editingId ? garden.plants.find(p => p.id === editingId)?.lastWatered ?? null : lastWateredInput && /^\d{4}-\d{2}-\d{2}$/.test(lastWateredInput) ? `${lastWateredInput}T00:00:00` : null,
     createdAt: garden.plants.find(p => p.id === editingId)?.createdAt ?? new Date().toISOString() });
   const noticeMessage = <ActionFeedback {...notice} onDismiss={() => setNotice('')} />;
-  return <SafeAreaView style={styles.safe}><StatusBar barStyle={appearance.darkMode && !appearance.highContrast ? 'light-content' : 'dark-content'} /><AmbientBackground /><View style={styles.shell}>
+  return <SafeAreaView style={styles.safe}><StatusBar barStyle={appearance.highContrast ? 'dark-content' : 'light-content'} /><AmbientBackground /><View style={styles.shell}>
     <AppHeader page={page} navigate={navigate} dueCount={due.length} wide={wide && appearance.textScale < 1.5} onPreferences={() => setPreferencesOpen(true)} />
     {!modal && !current && noticeMessage}
-    <PanelEntrance key={tab} variant="content" hidden={Platform.OS === 'web' && !!current}>
+    <OrganicTransition key={tab} {...transitionOrigin(tab, !wide || appearance.textScale >= 1.5)} hidden={Platform.OS === 'web' && !!current}>
     <ScrollView contentContainerStyle={[styles.content, { maxWidth: contentLimit }, !wide && styles.mobileContent]}
       refreshControl={Platform.OS !== 'web' && tab === 'garden' ? <RefreshControl refreshing={refreshing} enabled={!busy && !scanning && !measuring} onRefresh={() => void loadGarden(true)} tintColor={palette.forest} colors={[palette.forest]} /> : undefined}>
       {missingPlant && <Text accessibilityRole="alert" style={styles.body}>Cette plante n’existe plus dans votre collection.</Text>}
@@ -514,7 +524,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
       </>}
       </>}
     </ScrollView>
-    </PanelEntrance>
+    </OrganicTransition>
     {(!wide || appearance.textScale >= 1.5) && !modal && !current && <AppBottomNav page={page} navigate={navigate} dueCount={due.length} />}
     <PreferencesDrawer visible={preferencesOpen || page === 'preferences'} onClose={() => { setPreferencesOpen(false); if (page === 'preferences') navigate('garden'); }}
       account={{ email: account.user.email, session: account, disabled: busy || scanning || measuring, onDisconnect: () => void switchAccount(), onRevoked: () => { void (async () => { try { await scheduleQueue.current; await syncReminders([], false); } finally { onDisconnected(); } })().catch(() => {}); } }} />
