@@ -16,6 +16,7 @@ import { CollectionScreen } from '../features/plants/CollectionScreen';
 import { PanelEntrance } from '../shared/ui/PanelEntrance';
 import { ActionFeedback } from '../shared/ui/ActionFeedback';
 import { ActionButton as Button } from '../shared/ui/ActionButton';
+import { AmbientBackground, Reveal, SplitHeading } from '../shared/ui/motion';
 import { type Page } from './navigation';
 import { PlantVisual } from '../features/plants/PlantVisual';
 import { TasksScreen } from '../features/plants/TasksScreen';
@@ -475,7 +476,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
     lastWatered: editingId ? garden.plants.find(p => p.id === editingId)?.lastWatered ?? null : lastWateredInput && /^\d{4}-\d{2}-\d{2}$/.test(lastWateredInput) ? `${lastWateredInput}T00:00:00` : null,
     createdAt: garden.plants.find(p => p.id === editingId)?.createdAt ?? new Date().toISOString() });
   const noticeMessage = <ActionFeedback {...notice} onDismiss={() => setNotice('')} />;
-  return <SafeAreaView style={styles.safe}><StatusBar barStyle={appearance.darkMode && !appearance.highContrast ? 'light-content' : 'dark-content'} /><View style={styles.shell}>
+  return <SafeAreaView style={styles.safe}><StatusBar barStyle={appearance.darkMode && !appearance.highContrast ? 'light-content' : 'dark-content'} /><AmbientBackground /><View style={styles.shell}>
     <AppHeader page={page} navigate={navigate} dueCount={due.length} wide={wide && appearance.textScale < 1.5} onPreferences={() => setPreferencesOpen(true)} />
     {!modal && !current && noticeMessage}
     <PanelEntrance key={tab} variant="content" hidden={Platform.OS === 'web' && !!current}>
@@ -489,7 +490,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
       {tab === 'caretaker' && <CaretakerScreen session={account} plants={garden.plants.filter(p => !p.archivedAt)} onOpenInvitation={onOpenInvitation} contact={garden.caretaker} disabled={disabled} onSave={caretaker => save({ ...garden, caretaker })} />}
       {tab === 'privacy' && <PrivacyScreen onBack={() => navigate('settings')} />}
       {tab === 'settings' && <>
-        <Text accessibilityRole="header" style={styles.title}>Mon espace</Text>
+        <SplitHeading text="Mon espace" style={styles.title} />
         <View style={styles.task}><Text style={styles.sectionTitle}>Vos données personnelles</Text><Text style={styles.body}>Découvrez quelles données sont utilisées, pourquoi, à qui elles sont transmises et comment exercer vos droits.</Text><Button title="Confidentialité et données personnelles (RGPD)" secondary onPress={() => navigate('privacy')} /></View>
         <View style={styles.row}><Button title="Ma maison ↗" secondary onPress={() => navigate('home')} /><Button title="Personne de confiance ↗" secondary onPress={() => navigate('caretaker')} /></View>
         {account && <View style={styles.task}><Text style={styles.sectionTitle}>Ma collection en ligne</Text><Text style={styles.body}>Collection sauvegardée sur le serveur, actualisée à chaque retour dans Mes plantes. Sur téléphone, tirez la liste vers le bas pour l’actualiser.</Text><Button title="Importer mes plantes locales" secondary disabled={disabled} onPress={() => void importLocalGarden()} /><Text style={styles.footnote}>Import des plantes absentes et de leurs photos. Si les plans diffèrent, replacez les plantes importées.</Text></View>}
@@ -519,8 +520,8 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
       account={{ email: account.user.email, session: account, disabled: busy || scanning || measuring, onDisconnect: () => void switchAccount(), onRevoked: () => { void (async () => { try { await scheduleQueue.current; await syncReminders([], false); } finally { onDisconnected(); } })().catch(() => {}); } }} />
     <PagePanel dialog visible={modal} animationType="none" onRequestClose={() => { if (!scanning && !busy && !measuring) setModal(false); }}><SafeAreaView style={styles.safe}><KeyboardAvoidingView style={[styles.shell, { maxWidth: 720 }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView ref={formScroll} contentContainerStyle={[styles.content, !wide && styles.mobileContent]} keyboardShouldPersistTaps="handled">
       <View style={styles.section}><Button title="← Mes plantes" secondary disabled={scanning || busy || measuring} onPress={() => setModal(false)} /><Text style={styles.footnote}>Étape {formStep + 1} sur 3</Text></View>
-      <View style={styles.formSteps}>{['La plante', 'Ses besoins', 'Récapitulatif'].map((label, index) => <View key={label} style={[styles.formStep, index === formStep && styles.formStepActive]}><Text style={[styles.formStepText, index === formStep && styles.formStepActiveText]}>{index < formStep ? '✓' : index + 1} · {label}</Text></View>)}</View>
-      <Text accessibilityRole="header" style={styles.title}>{editingId ? 'Modifier la plante' : 'Ajouter une plante'}</Text>
+      <View style={styles.formSteps}>{['La plante', 'Ses besoins', 'Récapitulatif'].map((label, index) => <Reveal key={index === formStep ? `${label}-active` : label} scale={index === formStep ? .9 : 1} distance={0} blur={false} style={[styles.formStep, index === formStep && styles.formStepActive]}><Text style={[styles.formStepText, index === formStep && styles.formStepActiveText]}>{index < formStep ? '✓' : index + 1} · {label}</Text></Reveal>)}</View>
+      <SplitHeading text={editingId ? 'Modifier la plante' : 'Ajouter une plante'} style={styles.title} />
       <PanelEntrance key={formStep} direction={formDirection} variant="content" fill={false}>
       <View style={styles.formStage}>
       <Text accessibilityLiveRegion="polite" style={styles.body}>{['Recherchez l’espèce par son nom ou identifiez-la à partir d’une photo.', 'Adaptez les repères à votre pot et à son environnement. Vous pourrez les modifier à tout moment.', 'Vérifiez votre fiche avant de l’enregistrer dans votre collection.'][formStep]}</Text>

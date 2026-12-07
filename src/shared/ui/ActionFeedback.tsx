@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
-import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, Text } from 'react-native';
 import { useAccessibility } from '../accessibility/AccessibilityProvider';
+import { springs } from './motion';
 import { palette, space, useReadableStyles } from './theme';
 
 export function ActionFeedback({ message, tone = 'info', onDismiss }: {
@@ -11,21 +12,29 @@ export function ActionFeedback({ message, tone = 'info', onDismiss }: {
   const styles = useReadableStyles(baseStyles);
   const { settings } = useAccessibility();
   const scale = useRef(new Animated.Value(1)).current;
+  const enter = useRef(new Animated.Value(1)).current;
   useEffect(() => {
-    if (!message || tone !== 'success' || settings.reduceMotion) return;
-    const pulse = Animated.sequence([
-      Animated.timing(scale, { toValue: 1.16, duration: 120, useNativeDriver: Platform.OS !== 'web' }),
-      Animated.timing(scale, { toValue: 1, duration: 140, useNativeDriver: Platform.OS !== 'web' }),
+    if (!message || settings.reduceMotion) { enter.setValue(1); scale.setValue(1); return; }
+    const useNativeDriver = Platform.OS !== 'web';
+    enter.setValue(0);
+    if (tone === 'success') scale.setValue(.2);
+    // Banner drops in like a toast, then the check mark springs into place.
+    const animation = Animated.parallel([
+      Animated.spring(enter, { toValue: 1, ...springs.soft, useNativeDriver }),
+      ...(tone === 'success' ? [Animated.spring(scale, { toValue: 1, ...springs.bouncy, delay: 120, useNativeDriver })] : []),
     ]);
-    pulse.start();
-    return () => { pulse.stop(); scale.setValue(1); };
-  }, [message, tone, scale, settings.reduceMotion]);
+    animation.start();
+    return () => { animation.stop(); enter.setValue(1); scale.setValue(1); };
+  }, [message, tone, scale, enter, settings.reduceMotion]);
 
-  return <View style={message ? [styles.banner, tone === 'error' && styles.error] : undefined}>
-    {!!message && tone === 'success' && <Animated.View accessible={false} aria-hidden style={{ transform: [{ scale }] }}><Text style={styles.mark}>✓</Text></Animated.View>}
+  return <Animated.View style={message ? [styles.banner, tone === 'error' && styles.error, {
+    opacity: enter.interpolate({ inputRange: [0, .5, 1], outputRange: [0, 1, 1] }),
+    transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [-14, 0] }) }, { scale: enter.interpolate({ inputRange: [0, 1], outputRange: [.97, 1] }) }],
+  }] : undefined}>
+    {!!message && tone === 'success' && <Animated.View accessible={false} aria-hidden style={{ transform: [{ scale }, { rotate: scale.interpolate({ inputRange: [0, 1], outputRange: ['-35deg', '0deg'] }) }] }}><Text style={styles.mark}>✓</Text></Animated.View>}
     <Text accessibilityRole={tone === 'error' ? 'alert' : undefined} accessibilityLiveRegion={tone === 'error' ? 'assertive' : 'polite'} style={message ? [styles.copy, tone === 'error' && styles.errorCopy] : undefined}>{message}</Text>
     {!!message && onDismiss && <Pressable accessibilityRole="button" accessibilityLabel="Fermer le message" onPress={onDismiss} style={({ pressed }) => [styles.close, pressed && { opacity: .65 }]}><Text style={styles.mark}>×</Text></Pressable>}
-  </View>;
+  </Animated.View>;
 }
 
 const baseStyles = StyleSheet.create({

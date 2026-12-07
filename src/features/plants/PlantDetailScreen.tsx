@@ -13,6 +13,7 @@ import { wateringPlan } from './irrigation';
 import { CareJournal } from './CareJournal';
 import { currentSubstrate } from './careRecords';
 import { PlantVisual } from './PlantVisual';
+import { CountUp, Reveal, SplitHeading } from '../../shared/ui/motion';
 import { wateringTolerance } from './tolerance';
 
 const dateLabel = (date: Date) => date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', ...(date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
@@ -43,7 +44,7 @@ function DetailSection({ title, summary, children }: { title: string; summary: s
       <View style={styles.disclosureCopy}><Text style={styles.disclosureTitle}>{title}</Text><Text style={styles.small}>{summary}</Text></View>
       <DisclosureMark expanded={expanded} style={styles.disclosureMark} />
     </Pressable>
-    {expanded && <View style={styles.disclosureContent}>{children}</View>}
+    {expanded && <Reveal distance={8} blur={false}><View style={styles.disclosureContent}>{children}</View></Reveal>}
   </View>;
 }
 function Fact({ label, value }: { label: string; value: string }) {
@@ -66,7 +67,7 @@ export function PlantDetailScreen({ plant, home, caretaker, disabled, pendingCar
   const photoLabel = preferredPhotoMode(plant) === 'personal' ? 'Votre photo personnelle' : botanicalLabel(plant).replace(`${plant.species} · `, '');
   const identity = <View style={styles.identity}>
     <View style={styles.roomChip}><Text style={styles.roomText}>{plant.room}</Text></View>
-    <Text accessibilityRole="header" style={styles.title}>{plantDisplayName(plant)}</Text>
+    <SplitHeading text={plantDisplayName(plant)} style={styles.title} delay={120} />
     {plant.species.trim().toLocaleLowerCase('fr') !== plantDisplayName(plant).toLocaleLowerCase('fr') && <Text style={styles.species}>{plant.species}</Text>}
   </View>;
   return <View style={styles.screen}>
@@ -96,7 +97,7 @@ export function PlantDetailScreen({ plant, home, caretaker, disabled, pendingCar
     <View style={styles.stats}>
       {[
         ['Hauteur', plant.height, 'cm'], ['Diamètre du pot', plant.pot, 'cm'], ['Température', plant.temperature, '°C'],
-      ].map(([label, value, unit]) => <View key={label} style={[styles.stat, settings.textScale >= 1.5 && { minWidth: 180 }]}><Text style={styles.small}>{label}</Text><Text style={styles.statValue}>{Number(value).toLocaleString('fr-FR')} <Text style={styles.statUnit}>{unit}</Text></Text></View>)}
+      ].map(([label, value, unit], index) => <Reveal key={label} index={index} delay={180} style={[styles.stat, settings.textScale >= 1.5 && { minWidth: 180 }]}><Text style={styles.small}>{label}</Text><Text style={styles.statValue}><CountUp value={Number(value)} delay={180 + index * 80} format={n => (Number.isInteger(Number(value)) ? Math.round(n) : Math.round(n * 10) / 10).toLocaleString('fr-FR')} /> <Text style={styles.statUnit}>{unit}</Text></Text></Reveal>)}
     </View>
     <View style={[styles.detailsLayout, twoColumns && styles.detailsWide]}>
       <View style={[styles.essentials, twoColumns && styles.essentialsWide]}>

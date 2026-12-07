@@ -8,6 +8,7 @@ import { wateringPlan } from './irrigation';
 import { wateringTolerance } from './tolerance';
 import { ActionButton as Action } from '../../shared/ui/ActionButton';
 import { fonts, palette, useReadableStyles } from '../../shared/ui/theme';
+import { CountUp, Float, Reveal, SplitHeading } from '../../shared/ui/motion';
 
 const dateLabel = (date: Date) => date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
 type Props = {
@@ -52,7 +53,7 @@ function CareCard({ plant, disabled, pending, onWatered, onObserve, onOpenPlant 
     <Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={`${expanded ? 'Masquer' : 'Afficher'} les conseils pour ${plantDisplayName(plant)}`} onPress={() => setExpanded(value => !value)} style={styles.disclosure}>
       <Text style={styles.disclosureText}>{expanded ? 'Masquer les conseils' : 'Conseils et détails'}</Text><DisclosureMark expanded={expanded} style={styles.disclosureText} />
     </Pressable>
-    {expanded && <View style={styles.details}>
+    {expanded && <Reveal distance={8} blur={false}><View style={styles.details}>
       <Text style={styles.small}>{plan.instruction}</Text>
       <Text style={styles.small}>Vérification tous les {plan.interval} jours · échéance le {dateLabel(plan.nextCheck)}.</Text>
       <Text style={styles.hintTitle}>Marge de retard indicative</Text>
@@ -63,7 +64,7 @@ function CareCard({ plant, disabled, pending, onWatered, onObserve, onOpenPlant 
       {plant.irrigation?.checkedAt && <Text style={styles.small}>Terreau déclaré {plant.irrigation.moisture === 'moist' ? 'humide' : 'sec'} le {dateLabel(new Date(plant.irrigation.checkedAt))}.</Text>}
       {!!plant.caretaker && <Text style={styles.small}>Référent : {plant.caretaker}</Text>}
       <Action title={pending === 'dry' ? 'Enregistrement…' : 'Signaler un terreau sec'} pending={pending === 'dry'} secondary disabled={disabled} onPress={() => onObserve(plant, 'dry')} />
-    </View>}
+    </View></Reveal>}
   </View>;
 }
 
@@ -79,20 +80,20 @@ export function TasksScreen({ plants: allPlants, disabled, pendingCare, onWatere
   const repotDue = repotting.filter(plant => daysUntil(new Date(plant.repotDate)) <= 0).length;
   return <View style={styles.screen}>
     <View style={styles.intro}>
-      <Text accessibilityRole="header" style={styles.title}>À faire</Text>
+      <SplitHeading text="À faire" style={styles.title} />
       <Text style={styles.introText}>Un peu d’attention, et vos plantes se portent bien.</Text>
     </View>
     <View style={styles.summary}>
-      <View style={styles.summaryLead}><Text style={styles.summaryNumber}>{due.length}</Text><View style={styles.summaryCopy}><Text style={styles.summaryTitle}>{due.length ? `plante${due.length > 1 ? 's' : ''} à vérifier` : 'Tout est à jour'}</Text><Text style={styles.small}>Aujourd’hui · {dateLabel(new Date())}</Text></View></View>
-      <View style={styles.summaryMeta}><Text style={styles.summaryMetaNumber}>{upcoming.length}</Text><Text style={styles.small}>à venir</Text></View>
-      <View style={styles.summaryMeta}><Text style={styles.summaryMetaNumber}>{repotDue}</Text><Text style={styles.small}>rempotage{repotDue > 1 ? 's' : ''} à vérifier</Text></View>
+      <View style={styles.summaryLead}><CountUp value={due.length} style={styles.summaryNumber} /><View style={styles.summaryCopy}><Text style={styles.summaryTitle}>{due.length ? `plante${due.length > 1 ? 's' : ''} à vérifier` : 'Tout est à jour'}</Text><Text style={styles.small}>Aujourd’hui · {dateLabel(new Date())}</Text></View></View>
+      <View style={styles.summaryMeta}><CountUp value={upcoming.length} delay={100} style={styles.summaryMetaNumber} /><Text style={styles.small}>à venir</Text></View>
+      <View style={styles.summaryMeta}><CountUp value={repotDue} delay={200} style={styles.summaryMetaNumber} /><Text style={styles.small}>rempotage{repotDue > 1 ? 's' : ''} à vérifier</Text></View>
     </View>
     <View style={[styles.layout, twoColumns && styles.layoutWide]}>
       <View style={styles.main}>
         <View style={styles.sectionHeading}><Text accessibilityRole="header" style={styles.sectionTitle}>Aujourd’hui</Text><Text style={styles.count}>{due.length}</Text></View>
-        {due.map(plant => <CareCard key={plant.id} plant={plant} disabled={disabled} pending={pendingCare?.id === plant.id ? pendingCare.kind : undefined} onWatered={onWatered} onObserve={onObserve} onOpenPlant={onOpenPlant} />)}
+        {due.map((plant, index) => <Reveal key={plant.id} index={index}><CareCard plant={plant} disabled={disabled} pending={pendingCare?.id === plant.id ? pendingCare.kind : undefined} onWatered={onWatered} onObserve={onObserve} onOpenPlant={onOpenPlant} /></Reveal>)}
         {!due.length && <View style={styles.empty}>
-          <View style={styles.emptyMark}><Text style={styles.emptyMarkText}>✓</Text></View>
+          <Float distance={5}><Reveal scale={.6}><View style={styles.emptyMark}><Text style={styles.emptyMarkText}>✓</Text></View></Reveal></Float>
           <Text style={styles.emptyTitle}>{plants.length ? 'Votre jardin peut souffler.' : 'Votre rituel commence ici.'}</Text>
           <Text style={styles.emptyText}>{plants.length ? 'Aucune vérification prévue aujourd’hui. Retrouvez les prochaines dates dans votre agenda.' : 'Ajoutez une plante pour retrouver ici ses prochains soins.'}</Text>
           {!plants.length && <Action title="Ajouter une plante" disabled={disabled} onPress={onAddPlant} />}
