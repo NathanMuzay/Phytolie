@@ -78,7 +78,7 @@ export function PlantDetailScreen({ plant, home, caretaker, disabled, pendingCar
     {plant.archivedAt && <View style={styles.note}><Text style={styles.body}>Plante archivée le {fullDate(plant.archivedAt)}. Historique conservé ; soins, rappels et accès des invités suspendus.</Text><ActionButton title="Restaurer cette plante" disabled={disabled} onPress={onArchive} /></View>}
     {!twoColumns && identity}
     <View style={[styles.hero, twoColumns && styles.heroWide]}>
-      <View style={[styles.photoPanel, twoColumns && styles.photoWide]}><PlantVisual plant={plant} reveal style={{ height: twoColumns ? 330 : 200, aspectRatio: undefined }} /><Text style={styles.photoLabel}>{photoLabel}</Text></View>
+      <View style={[styles.photoPanel, twoColumns && styles.photoWide]}><PlantVisual plant={plant} reveal credit style={{ height: twoColumns ? 330 : 200, aspectRatio: undefined }} /><Text style={styles.photoLabel}>{photoLabel}</Text></View>
       <View style={[styles.heroCopy, twoColumns && styles.heroCopyWide]}>
         {twoColumns && identity}
         <View style={styles.nextCare}>{!plant.archivedAt && <>

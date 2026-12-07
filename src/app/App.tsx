@@ -50,6 +50,23 @@ configureApiHost(Constants.expoConfig?.hostUri, Platform.OS === 'web' ? window.l
 
 const empty: Garden = { plants: [], reminders: false };
 const dateLabel = (date: Date) => date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+// Web: re-encode any picked image (AVIF, BMP, large PNG…) as a JPEG of at most 1600 px,
+// so the account server accepts it and the collection stays light. Falls back to the original.
+async function webJpeg(dataUrl: string): Promise<string> {
+  if (typeof document === 'undefined') return dataUrl;
+  try {
+    const image = new Image();
+    await new Promise<void>((resolve, reject) => { image.onload = () => resolve(); image.onerror = () => reject(new Error('decode')); image.src = dataUrl; });
+    const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    if (!context) return dataUrl;
+    context.fillStyle = '#ffffff'; context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', .85);
+  } catch { return dataUrl; }
+}
 const initialForm = { name: '', species: '', room: 'Salon', interval: '7', height: '30', width: '', pot: '14', temperature: '20', soil: 'Terreau universel', caretaker: '', photo: '', photoMode: 'botanical' as PhotoMode, photoFit: 'contain' as PhotoFit, botanicalImage: undefined as BotanicalImage | undefined, repotDate: '', waterAmount: '175', wateringAdvice: '', identificationConfidence: '', identificationSource: '', family: '', description: '' };
 type Form = typeof initialForm;
 type FormField = Exclude<keyof Form, 'botanicalImage'>;
@@ -323,6 +340,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
         let uri = asset.uri;
         if (account && asset.base64) {
           uri = `data:${asset.mimeType || 'image/jpeg'};base64,${asset.base64}`;
+          if (Platform.OS === 'web') uri = await webJpeg(uri);
         } else if (Platform.OS !== 'web') {
           const destination = new File(Paths.document, `plant-${Date.now()}.jpg`);
           new File(uri).copy(destination); uri = destination.uri;
@@ -333,7 +351,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
         setSuggestions([]); setMeasurement(undefined);
         setForm(f => ({ ...f, photo: uri, photoMode: 'personal' })); setError(''); setScanning(true); setScanStatus('Analyse de la photo par plant.id…');
         try {
-          const base64 = asset.base64 || (Platform.OS === 'web' ? uri.split(',')[1] : await new File(asset.uri).base64());
+          const base64 = (Platform.OS === 'web' && uri.startsWith('data:') ? uri.split(',')[1] : asset.base64) || (Platform.OS === 'web' ? uri.split(',')[1] : await new File(asset.uri).base64());
           const results = await identifyPlant(base64, account.token);
           setSuggestions(results);
           if (results[0].confidence >= 0.8) {

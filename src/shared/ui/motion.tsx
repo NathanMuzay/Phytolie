@@ -234,12 +234,32 @@ export function AmbientBackground() {
     loop.start();
     return () => loop.stop();
   }, [enabled, drift]);
+  // A soft grow-light follows the pointer across the page background (cards stay opaque above it).
+  const lightX = useRef(new Animated.Value(-1000)).current;
+  const lightY = useRef(new Animated.Value(-1000)).current;
+  const lightOn = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!enabled || !web || typeof window === 'undefined') return;
+    let placed = false;
+    const move = (event: PointerEvent) => {
+      if (event.pointerType !== 'mouse') return;
+      if (!placed) { lightX.setValue(event.clientX); lightY.setValue(event.clientY); placed = true; }
+      Animated.spring(lightX, { toValue: event.clientX, tension: 60, friction: 16, useNativeDriver: false }).start();
+      Animated.spring(lightY, { toValue: event.clientY, tension: 60, friction: 16, useNativeDriver: false }).start();
+      Animated.timing(lightOn, { toValue: 1, duration: 300, useNativeDriver: false }).start();
+    };
+    const leave = () => Animated.timing(lightOn, { toValue: 0, duration: 500, useNativeDriver: false }).start();
+    window.addEventListener('pointermove', move);
+    document.documentElement.addEventListener('mouseleave', leave);
+    return () => { window.removeEventListener('pointermove', move); document.documentElement.removeEventListener('mouseleave', leave); };
+  }, [enabled, lightX, lightY, lightOn]);
   if (!web || settings.highContrast) return null;
   const wave = (a: number, b: number) => drift.interpolate({ inputRange: [0, .25, .5, .75, 1], outputRange: [0, a, b, -a, 0] });
   const blob = (color: string, size: number, opacity: number) => ({ width: size, height: size, borderRadius: size / 2, backgroundColor: color, opacity, filter: 'blur(90px)' }) as ViewStyle;
   return <Animated.View pointerEvents="none" aria-hidden style={[StyleSheet.absoluteFill, styles.ambient]}>
     <Animated.View style={[styles.blob, { top: -160, left: -120 }, blob(colors.sage, 520, settings.darkMode ? .5 : .9), { transform: [{ translateX: wave(80, 140) }, { translateY: wave(40, -30) }] }]} />
     <Animated.View style={[styles.blob, { top: 120, right: -180 }, blob(colors.dew, 420, settings.darkMode ? .14 : .12), { transform: [{ translateX: wave(-100, -40) }, { translateY: wave(70, 120) }] }]} />
+    {enabled && <Animated.View style={[styles.blob, { top: -230, left: -230, width: 460, height: 460, borderRadius: 230, backgroundColor: colors.olive, filter: 'blur(70px)' } as ViewStyle, { opacity: lightOn.interpolate({ inputRange: [0, 1], outputRange: [0, settings.darkMode ? .1 : .14] }), transform: [{ translateX: lightX }, { translateY: lightY }] }]} />}
     <Animated.View style={[styles.blob, { bottom: -200, left: '30%' }, blob(colors.olive, 460, settings.darkMode ? .14 : .1), { transform: [{ translateX: wave(60, -90) }, { translateY: wave(-60, -20) }] }]} />
   </Animated.View>;
 }

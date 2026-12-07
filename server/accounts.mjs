@@ -121,7 +121,7 @@ export function openAccounts(path, { codec = dataCodec(), migrate = false, requi
       catch { throw new HttpError(400, 'Collection invalide.'); }
       if (garden.plants.length > 200 || new Set(garden.plants.map(p => p.id)).size !== garden.plants.length) throw new HttpError(400, 'Collection limitée à 200 plantes avec des identifiants uniques.');
       for (const plant of garden.plants) {
-        if (plant.photo && (typeof plant.photo !== 'string' || !/^data:image\/(jpeg|png|webp|gif|heic|heif);base64,[A-Za-z0-9+/=]+$/.test(plant.photo))) throw new HttpError(400, 'Photo invalide. Importez une image depuis cet appareil.');
+        if (plant.photo && (typeof plant.photo !== 'string' || !/^data:image\/(jpeg|jpg|pjpeg|png|webp|gif|heic|heif|avif|bmp);base64,[A-Za-z0-9+/=]+$/.test(plant.photo))) throw new HttpError(400, 'Photo invalide. Importez une image depuis cet appareil.');
       }
       if (garden.plants.some(plant => !hasPlantSpecies(plant.species))) {
         const row = db.prepare('SELECT revision, data FROM gardens WHERE user_id=?').get(user.id);

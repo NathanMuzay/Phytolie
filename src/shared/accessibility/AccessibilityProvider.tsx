@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import { palette, darkPalette } from '../ui/appearance';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ACCESSIBILITY_KEY, defaultAccessibility, parseAccessibility, type AccessibilitySettings } from './accessibility';
@@ -18,10 +18,9 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
   useEffect(() => {
     let active = true;
     void (async () => {
-      const reduceMotion = await AccessibilityInfo.isReduceMotionEnabled().catch(() => false);
       try {
         const raw = await AsyncStorage.getItem(ACCESSIBILITY_KEY);
-        if (active) { current.current = parseAccessibility(raw, { ...defaultAccessibility, reduceMotion }); setSettings(current.current); }
+        if (active) { current.current = parseAccessibility(raw); setSettings(current.current); }
       } catch {
         if (active) setError('Lecture des préférences impossible. Vos changements pourront être enregistrés à nouveau.');
       } finally { if (active) setReady(true); }
@@ -43,19 +42,21 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
     const highlight = settings.highContrast ? '#000000' : settings.darkMode ? darkPalette.olive : palette.olive;
     sheet.textContent = `
       :root { color-scheme: ${settings.highContrast ? 'light' : 'dark'}; }
+      /* Controls without their own radius get soft corners, so hover and focus rings are rounded too. */
+      :where(button, a, [role="button"], [role="link"], [role="tab"], [role="checkbox"]) { border-radius: 10px; }
       @media (hover: hover) and (pointer: fine) {
-        :is(button, a, [role="button"], [role="link"], [role="tab"], [role="switch"]):not([aria-disabled="true"]):not(:disabled):not([data-hover="lift"]):hover {
+        :is(button, a, [role="button"], [role="link"], [role="tab"], [role="switch"], [role="checkbox"]):not([aria-disabled="true"]):not(:disabled):not([data-hover="lift"]):hover {
           cursor: pointer;
-          outline: 2px solid ${highlight};
-          outline-offset: 2px;
-          box-shadow: inset 0 0 0 9999px ${settings.highContrast ? 'rgba(0, 0, 0, 0.08)' : `${palette.sage}40`};
+          outline: ${settings.highContrast ? `2px solid ${highlight}` : `1px solid ${highlight}80`};
+          outline-offset: 3px;
+          box-shadow: ${settings.highContrast ? 'inset 0 0 0 9999px rgba(0, 0, 0, 0.08)' : `0 0 0 4px ${highlight}14, 0 0 22px ${highlight}1F, inset 0 0 0 9999px ${highlight}0D`};
         }
         :is(input, textarea):not([aria-disabled="true"]):not(:disabled):not([readonly]):hover {
-          outline: 2px solid ${highlight};
+          outline: ${settings.highContrast ? `2px solid ${highlight}` : `1px solid ${highlight}99`};
           outline-offset: 2px;
         }
       }
-      :focus-visible { outline: 3px solid ${highlight} !important; outline-offset: 3px; }
+      :focus-visible { outline: 2px solid ${highlight} !important; outline-offset: 3px; box-shadow: 0 0 0 6px ${settings.highContrast ? 'transparent' : `${highlight}26`}; }
       ${settings.reduceMotion ? '*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }' : ''}`;
     document.head.appendChild(sheet);
     return () => sheet.remove();

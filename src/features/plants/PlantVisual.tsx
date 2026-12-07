@@ -11,13 +11,17 @@ const images = {
   fern: require('../../../assets/botanical/fern.jpg'),
 };
 
-export function PlantVisual({ plant, style, reveal = false }: {
+// `credit` shows the reference photo's author and licence: only the plant sheet asks for it.
+export function PlantVisual({ plant, style, reveal = false, credit = false }: {
   plant: { species: string; photo?: string; photoMode?: PhotoMode; photoFit?: PhotoFit; botanicalImage?: BotanicalImage };
   style?: StyleProp<ViewStyle>;
   reveal?: boolean;
+  credit?: boolean;
 }) {
   const styles = useReadableStyles(baseStyles);
   const { settings } = useAccessibility();
+  // Night theme: the bright studio photos are dimmed slightly and fade into the card.
+  const toned = Platform.OS === 'web' && !settings.highContrast;
   const animate = reveal && !settings.reduceMotion;
   const progress = useRef(new Animated.Value(0)).current;
   const [frameWidth, setFrameWidth] = useState(0);
@@ -39,21 +43,24 @@ export function PlantVisual({ plant, style, reveal = false }: {
       resizeMode={usePhoto ? plant.photoFit ?? 'contain' : 'contain'}
       accessibilityLabel={usePhoto ? `Photo personnelle : ${plant.species}` : botanicalLabel(plant)}
       onError={() => { if (remote) setFailedUrl(reference.url); }}
-      style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }, animate && { transform: [{ scale: progress.interpolate({ inputRange: [0, 1], outputRange: [1.075, 1] }) }] }]}
+      style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }, toned && styles.toned, animate && { transform: [{ scale: progress.interpolate({ inputRange: [0, 1], outputRange: [1.075, 1] }) }] }]}
     />
+    {toned && <View pointerEvents="none" aria-hidden style={styles.fade} />}
     {animate && <Animated.View testID="plant-photo-reveal" pointerEvents="none" aria-hidden style={[StyleSheet.absoluteFill, styles.revealMask, {
       transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [0, frameWidth] }) }],
     }]} />}
     </View>
-    {remote && <Text style={styles.credit}>Photo : {reference.author || 'source plant.id'} · {reference.license}
+    {credit && remote && <Text style={styles.credit}>Photo : {reference.author || 'source plant.id'} · {reference.license}
       {reference.licenseUrl && <Text accessibilityRole="link" style={styles.link} onPress={() => void Linking.openURL(reference.licenseUrl!)}> · Licence ↗</Text>}
     </Text>}
-    {!!reference && !remote && <Text style={styles.credit}>Image de référence indisponible. {plant.photo ? 'Votre photo est affichée.' : 'Composition décorative affichée.'}</Text>}
+    {credit && !!reference && !remote && <Text style={styles.credit}>Image de référence indisponible. {plant.photo ? 'Votre photo est affichée.' : 'Composition décorative affichée.'}</Text>}
   </View>;
 }
 
 const baseStyles = StyleSheet.create({
   frame: { width: '100%', aspectRatio: 4 / 3, backgroundColor: palette.paper, overflow: 'hidden' },
+  toned: { filter: 'brightness(.84) saturate(.9) contrast(1.05)' } as object,
+  fade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '45%', backgroundImage: 'linear-gradient(to bottom, rgba(17, 35, 28, 0), rgba(17, 35, 28, .55))' } as object,
   revealMask: { backgroundColor: palette.paper },
   credit: { padding: 8, fontSize: 10, lineHeight: 16, color: palette.muted }, link: { textDecorationLine: 'underline' },
 });
