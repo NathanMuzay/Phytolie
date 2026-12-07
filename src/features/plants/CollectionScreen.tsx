@@ -10,12 +10,14 @@ import { PlantCarousel } from './PlantCarousel';
 import { botanicalLabel, preferredPhotoMode } from './botanical';
 import { filterCollection } from './collection';
 import { PlantVisual } from './PlantVisual';
-import { Reveal, ScalePressable, SplitHeading } from '../../shared/ui/motion';
+import { Reveal, ScalePressable, SplitHeading, useAfterTransition } from '../../shared/ui/motion';
 
 export function CollectionScreen({ plants, disabled, onAdd, onOpen, onTasks }: {
   plants: Plant[]; disabled: boolean; onAdd: () => void; onOpen: (plant: Plant) => void; onTasks: () => void;
 }) {
   const styles = useReadableStyles(baseStyles);
+  // The garden and the carousel are the heaviest blocks: build them once the page has arrived.
+  const settled = useAfterTransition();
   const colors = useThemePalette();
   const { width } = useWindowDimensions();
   const { settings } = useAccessibility();
@@ -55,7 +57,7 @@ export function CollectionScreen({ plants, disabled, onAdd, onOpen, onTasks }: {
             : <><ActionButton onDark title="Ajouter une plante" onPress={onAdd} disabled={disabled} /><ActionButton onDark secondary title="Voir l’agenda des soins" onPress={onTasks} /></>}
         </View>
       </View>
-      {activeCount > 0 && <View style={[styles.heroGarden, wide && styles.heroGardenWide]}><LivingGarden plants={sortPlantsByUrgency(plants.filter(p => !p.archivedAt))} onOpen={onOpen} /></View>}
+      {activeCount > 0 && <View style={[styles.heroGarden, wide && styles.heroGardenWide]}>{settled && <LivingGarden plants={sortPlantsByUrgency(plants.filter(p => !p.archivedAt))} onOpen={onOpen} />}</View>}
     </Canopy>
     {!!plants.length && <View style={styles.sortRow}>{[false, true].map(value => <ActionButton key={String(value)} title={`${value ? 'Archivées' : 'Actives'} (${plants.filter(p => !!p.archivedAt === value).length})`} selected={archived === value} onPress={() => { setArchived(value); reset(); }} />)}</View>}
     {!!plants.length && <View style={styles.tools}>
@@ -74,7 +76,7 @@ export function CollectionScreen({ plants, disabled, onAdd, onOpen, onTasks }: {
       </View>
     </View>}
     {!!plants.length && !visible.length && <View style={styles.noResults}><Text accessibilityRole="header" style={styles.sectionTitle}>{scope.length ? 'Aucune plante trouvée' : archived ? 'Aucune plante archivée' : 'Aucune plante active'}</Text><Text style={styles.body}>{scope.length ? 'Essayez un autre nom ou élargissez vos filtres.' : archived ? 'Les plantes que vous archiverez resteront accessibles ici.' : 'Ajoutez une plante ou restaurez une fiche depuis les archives.'}</Text><ActionButton title={scope.length ? 'Réinitialiser les filtres' : archived ? 'Voir les plantes actives' : 'Voir les plantes archivées'} secondary onPress={() => { if (!scope.length) setArchived(!archived); reset(); }} /></View>}
-    {layout === 'carousel' && visible.length > 0 && <PlantCarousel plants={visible} onOpen={onOpen} />}
+    {layout === 'carousel' && visible.length > 0 && (settled ? <PlantCarousel plants={visible} onOpen={onOpen} /> : <View style={{ height: 420 }} />)}
     <View style={[styles.grid, layout === 'carousel' && styles.gridHidden]} onLayout={event => setGridWidth(event.nativeEvent.layout.width)}>{visible.map((plant, index) => {
       const days = daysUntil(dueDate(plant));
       const cardWidth = columns === 1 ? '100%' as const : (gridWidth - 20 * (columns - 1)) / columns;

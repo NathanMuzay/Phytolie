@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useRef, useState, type ReactNode } from 'react';
+import { Animated, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewInstance } from 'react-native';
 import { useAccessibility } from '../../shared/accessibility/AccessibilityProvider';
 import { plantDisplayName, daysUntil, type Caretaker, type Plant } from '../../shared/model';
 import { DisclosureMark } from '../../shared/ui/DisclosureMark';
@@ -13,7 +13,30 @@ import { wateringPlan } from './irrigation';
 import { CareJournal } from './CareJournal';
 import { currentSubstrate } from './careRecords';
 import { PlantVisual } from './PlantVisual';
-import { CountUp, Reveal, SplitHeading } from '../../shared/ui/motion';
+import { CountUp, Reveal, SplitHeading, springs, useMotionEnabled } from '../../shared/ui/motion';
+import { DewRipple } from '../../shared/ui/flourishes';
+import { takePortrait } from './portraitMorph';
+
+/** Grows the sheet's photo out of the carousel portrait that was tapped (FLIP). */
+function MorphPortrait({ id, children, onDone }: { id: string; children: ReactNode; onDone: () => void }) {
+  const enabled = useMotionEnabled();
+  const [origin] = useState(() => { const rect = takePortrait(id); return enabled ? rect : null; });
+  const progress = useRef(new Animated.Value(origin ? 0 : 1)).current;
+  const [delta, setDelta] = useState<{ dx: number; dy: number; sx: number; sy: number } | null>(null);
+  const node = useRef<ViewInstance>(null);
+  function measure() {
+    if (!origin || delta) { if (!origin) onDone(); return; }
+    node.current?.measureInWindow((x, y, width, height) => {
+      if (!width || !height) { onDone(); return; }
+      setDelta({ dx: origin.x + origin.width / 2 - (x + width / 2), dy: origin.y + origin.height / 2 - (y + height / 2), sx: origin.width / width, sy: origin.height / height });
+      Animated.spring(progress, { toValue: 1, ...springs.soft, useNativeDriver: false }).start(() => onDone());
+    });
+  }
+  const from = (value: number, rest: number) => progress.interpolate({ inputRange: [0, 1], outputRange: [value, rest] });
+  return <Animated.View ref={node} collapsable={false} onLayout={measure} style={origin ? delta ? { zIndex: 10, transform: [
+    { translateX: from(delta.dx, 0) }, { translateY: from(delta.dy, 0) }, { scaleX: from(delta.sx, 1) }, { scaleY: from(delta.sy, 1) },
+  ] } : { opacity: 0 } : undefined}>{children}</Animated.View>;
+}
 import { wateringTolerance } from './tolerance';
 
 const dateLabel = (date: Date) => date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', ...(date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
@@ -58,6 +81,7 @@ export function PlantDetailScreen({ plant, home, caretaker, disabled, pendingCar
   const { settings } = useAccessibility();
   const twoColumns = Platform.OS === 'web' && width >= 1000 && settings.textScale < 1.5;
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [morphing, setMorphing] = useState(true);
   const plan = wateringPlan(plant);
   const tolerance = wateringTolerance(plant);
   const days = daysUntil(plan.nextCheck);
@@ -77,8 +101,8 @@ export function PlantDetailScreen({ plant, home, caretaker, disabled, pendingCar
     </View>
     {plant.archivedAt && <View style={styles.note}><Text style={styles.body}>Plante archivée le {fullDate(plant.archivedAt)}. Historique conservé ; soins, rappels et accès des invités suspendus.</Text><ActionButton title="Restaurer cette plante" disabled={disabled} onPress={onArchive} /></View>}
     {!twoColumns && identity}
-    <View style={[styles.hero, twoColumns && styles.heroWide]}>
-      <View style={[styles.photoPanel, twoColumns && styles.photoWide]}><PlantVisual plant={plant} reveal credit style={{ height: twoColumns ? 330 : 200, aspectRatio: undefined }} /><Text style={styles.photoLabel}>{photoLabel}</Text></View>
+    <View style={[styles.hero, twoColumns && styles.heroWide, morphing && { overflow: 'visible' }]}>
+      <View style={[styles.photoPanel, twoColumns && styles.photoWide]}><MorphPortrait id={plant.id} onDone={() => setMorphing(false)}><View><PlantVisual plant={plant} reveal credit style={{ height: twoColumns ? 330 : 200, aspectRatio: undefined }} /><DewRipple trigger={plant.lastWatered} /></View></MorphPortrait><Text style={styles.photoLabel}>{photoLabel}</Text></View>
       <View style={[styles.heroCopy, twoColumns && styles.heroCopyWide]}>
         {twoColumns && identity}
         <View style={styles.nextCare}>{!plant.archivedAt && <>

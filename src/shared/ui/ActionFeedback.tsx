@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, Text } from 'react-native';
 import { useAccessibility } from '../accessibility/AccessibilityProvider';
 import { springs } from './motion';
+import { LeafSketch } from './flourishes';
 import { palette, space, useReadableStyles } from './theme';
 
 export function ActionFeedback({ message, tone = 'info', onDismiss }: {
@@ -31,7 +32,7 @@ export function ActionFeedback({ message, tone = 'info', onDismiss }: {
     opacity: enter.interpolate({ inputRange: [0, .5, 1], outputRange: [0, 1, 1] }),
     transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [-14, 0] }) }, { scale: enter.interpolate({ inputRange: [0, 1], outputRange: [.97, 1] }) }],
   }] : undefined}>
-    {!!message && tone === 'success' && <Animated.View accessible={false} aria-hidden style={{ transform: [{ scale }, { rotate: scale.interpolate({ inputRange: [0, 1], outputRange: ['-35deg', '0deg'] }) }] }}><Text style={styles.mark}>✓</Text></Animated.View>}
+    {!!message && tone === 'success' && <Animated.View accessible={false} aria-hidden style={{ transform: [{ scale }, { rotate: scale.interpolate({ inputRange: [0, 1], outputRange: ['-35deg', '0deg'] }) }] }}><LeafSketch key={message} /></Animated.View>}
     <Text accessibilityRole={tone === 'error' ? 'alert' : undefined} accessibilityLiveRegion={tone === 'error' ? 'assertive' : 'polite'} style={message ? [styles.copy, tone === 'error' && styles.errorCopy] : undefined}>{message}</Text>
     {!!message && onDismiss && <Pressable accessibilityRole="button" accessibilityLabel="Fermer le message" onPress={onDismiss} style={({ pressed }) => [styles.close, pressed && { opacity: .65 }]}><Text style={styles.mark}>×</Text></Pressable>}
   </Animated.View>;

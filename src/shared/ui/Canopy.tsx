@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Animated, Easing, Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useMotionEnabled } from './motion';
 import { night } from './appearance';
+import { GreenhouseRay } from './flourishes';
 
 const web = Platform.OS === 'web';
 const native = !web;
@@ -86,6 +87,7 @@ export function Canopy({ children, style, side = 'right', seed = 7, dim = 1 }: {
         </Animated.View>)}
       </Animated.View>)}
       {side === 'full' && <View style={styles.shade} />}
+      <GreenhouseRay strength={side === 'full' ? .6 : 1} />
     </View>
     {children}
   </View>;

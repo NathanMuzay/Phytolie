@@ -7,6 +7,7 @@ import { localDate, parseCareDate, careEvents, cancelWatering, currentSubstrate,
 import { defaultRepotObservations, repottingAdvice, type RepotObservations } from './repotting';
 import { validSubstrate } from './substrates';
 import { SubstratePicker } from './SubstratePicker';
+import { DoseGauge } from '../../shared/ui/flourishes';
 
 export function CareJournal({ plant, disabled, onSave }: { plant: Plant; disabled: boolean; onSave: (next: Plant, message: string) => Promise<boolean> }) {
   const styles = useReadableStyles(baseStyles);
@@ -71,7 +72,7 @@ export function CareJournal({ plant, disabled, onSave }: { plant: Plant; disable
       <Text accessibilityRole="header" style={styles.label}>{mode === 'watering' ? editId ? 'Corriger cet arrosage' : 'Nouvel arrosage' : 'Rempotage réalisé'}</Text>
       <Text style={styles.small}>Date et heure locales. Les dates futures sont refusées.</Text>
       {field('Date du soin (AAAA-MM-JJ)', date, setDate, false, 10, 'date')}{field('Heure du soin (HH:MM)', time, setTime, false, 5, 'time')}
-      {mode === 'watering' ? <>{field('Quantité réellement versée (ml, facultatif)', amount, setAmount, true, 8, 'amount')}<Text style={styles.small}>Laissez vide si vous ne connaissez pas la quantité. Cette valeur décrit le soin ; elle ne remplace pas la dose conseillée.</Text></> : <>
+      {mode === 'watering' ? <>{field('Quantité réellement versée (ml, facultatif)', amount, setAmount, true, 8, 'amount')}<DoseGauge value={Number(amount.replace(',', '.')) || null} advised={plant.waterAmount ?? undefined} /><Text style={styles.small}>Laissez vide si vous ne connaissez pas la quantité. Cette valeur décrit le soin ; elle ne remplace pas la dose conseillée.</Text></> : <>
         <Text style={styles.label}>{advice.title}</Text>
         {([['roots', 'Racines', [['unknown', 'Non observées'], ['comfortable', 'À l’aise'], ['crowded', 'À l’étroit']]], ['soil', 'État du substrat', [['unknown', 'Non observé'], ['healthy', 'Aéré et drainant'], ['compacted', 'Tassé / drainant mal']]], ['growth', 'Croissance observée', [['unknown', 'À préciser'], ['growing', 'Active'], ['rest', 'Au repos']]]] as const).map(([key, title, options]) => <View key={key} style={styles.field}><Text style={styles.label}>{title}</Text><View style={styles.row}>{options.map(([value, title]) => <ActionButton key={value} title={`${observations[key] === value ? '✓ ' : ''}${title}`} selected={observations[key] === value} disabled={locked} onPress={() => setObservations(previous => ({ ...previous, [key]: value }))} />)}</View></View>)}
         {advice.reasons.map(reason => <Text key={reason} style={styles.small}>{reason}</Text>)}<ActionButton title="Conseils de rempotage RHS ↗" secondary onPress={() => void Linking.openURL(advice.source)} />

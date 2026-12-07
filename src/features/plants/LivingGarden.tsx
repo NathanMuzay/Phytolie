@@ -126,18 +126,21 @@ function GardenPlant({ plant, index, pointer, presence, onOpen, left, top, scale
   const [dragging, setDragging] = useState(false);
   // The browser still sends a click when the mouse is released after a drag: ignore it.
   const draggedAt = useRef(0);
+  // Picking a pot up lifts it and widens its shadow; putting it down ends on a small spring.
+  const lift = useRef(new Animated.Value(0)).current;
+  const raise = (up: boolean) => { if (enabled) Animated.spring(lift, { toValue: up ? 1 : 0, ...(up ? springs.snappy : springs.bouncy), useNativeDriver: false }).start(); };
   const place = useRef({ left, top, onDrop });
   place.current = { left, top, onDrop };
   // Dragging takes over from the press only once the pointer really moves, so a tap still opens the sheet.
   const pan = useRef(PanResponder.create({
     onMoveShouldSetPanResponderCapture: (_event, gesture) => Math.abs(gesture.dx) + Math.abs(gesture.dy) > 6,
-    onPanResponderGrant: () => { draggedAt.current = Date.now(); setDragging(true); drag.setValue({ x: 0, y: 0 }); },
+    onPanResponderGrant: () => { draggedAt.current = Date.now(); setDragging(true); raise(true); drag.setValue({ x: 0, y: 0 }); },
     onPanResponderMove: Animated.event([null, { dx: drag.x, dy: drag.y }], { useNativeDriver: false }),
     onPanResponderRelease: (_event, gesture) => {
       place.current.onDrop(place.current.left + gesture.dx, place.current.top + gesture.dy);
-      draggedAt.current = Date.now(); drag.setValue({ x: 0, y: 0 }); setDragging(false);
+      draggedAt.current = Date.now(); drag.setValue({ x: 0, y: 0 }); setDragging(false); raise(false);
     },
-    onPanResponderTerminate: () => { drag.setValue({ x: 0, y: 0 }); setDragging(false); },
+    onPanResponderTerminate: () => { drag.setValue({ x: 0, y: 0 }); setDragging(false); raise(false); },
     onPanResponderTerminationRequest: () => false,
   })).current;
   useEffect(() => {
@@ -157,6 +160,13 @@ function GardenPlant({ plant, index, pointer, presence, onOpen, left, top, scale
     return () => loop.stop();
   }, [enabled]);
   const to = (value: Animated.Value, target: number) => enabled ? Animated.spring(value, { toValue: target, ...springs.snappy, useNativeDriver: false }).start() : value.setValue(0);
+  // Moving without dragging: arrow keys on the web, accessibility actions everywhere.
+  function nudge(dx: number, dy: number) {
+    place.current.onDrop(place.current.left + dx, place.current.top + dy);
+    if (enabled) { lift.setValue(.6); raise(false); }
+  }
+  const moves: Record<string, [number, number]> = { moveLeft: [-40, 0], moveRight: [40, 0], moveUp: [0, -30], moveDown: [0, 30] };
+  const keys: Record<string, string> = { ArrowLeft: 'moveLeft', ArrowRight: 'moveRight', ArrowUp: 'moveUp', ArrowDown: 'moveDown' };
   function press() {
     if (Date.now() - draggedAt.current < 400) return;
     if (enabled) {
@@ -177,10 +187,14 @@ function GardenPlant({ plant, index, pointer, presence, onOpen, left, top, scale
   // Lower plants sit in front, like a real bed seen from slightly above; the dragged one floats over all.
   return <Animated.View {...pan.panHandlers} style={[styles.slot, { left, top, width: PLANT_WIDTH * scale, height: PLANT_HEIGHT * scale, zIndex: dragging ? 1000 : Math.round(top),
     transform: [{ translateX: drag.x }, { translateY: drag.y }] }, web && { cursor: dragging ? 'grabbing' : 'grab', userSelect: 'none', touchAction: 'none' } as object]}>
-  <Pressable {...{ dataSet: { hover: 'lift' } } as object} accessibilityRole="button" accessibilityLabel={`Ouvrir ${name}, ${status}`} onPress={press}
+  <Pressable {...{ dataSet: { hover: 'lift' } } as object} accessibilityRole="button" accessibilityLabel={`Ouvrir ${name}, ${status}`} accessibilityHint="Flèches ou actions pour déplacer la plante" onPress={press}
+    accessibilityActions={[{ name: 'moveLeft', label: 'Déplacer à gauche' }, { name: 'moveRight', label: 'Déplacer à droite' }, { name: 'moveUp', label: 'Déplacer vers le haut' }, { name: 'moveDown', label: 'Déplacer vers le bas' }]}
+    onAccessibilityAction={event => { const move = moves[event.nativeEvent.actionName]; if (move) nudge(...move); }}
+    {...{ onKeyDown: (event: { key: string; preventDefault: () => void }) => { const move = moves[keys[event.key]]; if (move) { event.preventDefault(); nudge(...move); } } } as object}
     onHoverIn={() => to(hover, 1)} onHoverOut={() => to(hover, 0)} onFocus={() => to(hover, 1)} onBlur={() => to(hover, 0)}
     style={[styles.plant, { transformOrigin: 'top left', transform: [{ scale }] }, dragging && { opacity: .92 }]}>
-    <Animated.View style={[styles.stage, { transform: [{ translateY: hover.interpolate({ inputRange: [0, 1], outputRange: [0, -8] }) }, { scale: hover.interpolate({ inputRange: [0, 1], outputRange: [1, 1.05] }) }] }]}>
+    <Animated.View style={[styles.shadow, web && { filter: 'blur(5px)' } as object, { opacity: lift.interpolate({ inputRange: [0, 1], outputRange: [.35, .6] }), transform: [{ scaleX: lift.interpolate({ inputRange: [0, 1], outputRange: [1, 1.55] }) }, { scaleY: lift.interpolate({ inputRange: [0, 1], outputRange: [1, 1.3] }) }] }]} />
+    <Animated.View style={[styles.stage, { transform: [{ translateY: Animated.add(hover.interpolate({ inputRange: [0, 1], outputRange: [0, -8] }), lift.interpolate({ inputRange: [0, 1], outputRange: [0, -14] })) }, { scale: Animated.add(hover.interpolate({ inputRange: [0, 1], outputRange: [1, 1.05] }), lift.interpolate({ inputRange: [0, 1], outputRange: [0, .06] })) }] }]}>
       <View style={[styles.glow, { opacity: days <= 0 ? .22 : .12, backgroundColor: days <= 0 ? night.thirsty : night.glow }, web && { filter: 'blur(26px)' } as object]} />
       <Animated.View style={[styles.foliage, { opacity: grow, transformOrigin: 'bottom', transform: [{ rotate: lean }, { rotate: swayAngle }, { rotate: wiggleAngle }, { scale: Animated.multiply(grow, size) }] }]}>
         <Foliage shape={shape} thirst={thirstValue} seed={seed} />
@@ -253,6 +267,7 @@ const baseStyles = StyleSheet.create({
   reset: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1, borderColor: 'rgba(234, 244, 239, .28)' },
   resetText: { fontSize: 12, color: night.text },
   plant: { width: PLANT_WIDTH, height: PLANT_HEIGHT, alignItems: 'center', gap: 4, paddingTop: 8 },
+  shadow: { position: 'absolute', top: 192, left: (PLANT_WIDTH - 70) / 2, width: 70, height: 12, borderRadius: 6, backgroundColor: '#000' },
   stage: { width: PLANT_WIDTH, height: 200, alignItems: 'center', justifyContent: 'flex-end' },
   glow: { position: 'absolute', bottom: 34, width: 96, height: 96, borderRadius: 48 },
   foliage: { position: 'absolute', bottom: 52, width: 2, height: 2, alignItems: 'center' },

@@ -2,11 +2,12 @@
 // its neighbours recede in depth (scale, tilt, dim) as you scroll, swipe or use the arrows.
 // Pressing a side card brings it to the centre; pressing the centred card opens its sheet.
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Platform, Pressable, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, Text, View, type ScrollViewInstance, type ViewInstance } from 'react-native';
 import { daysUntil, dueDate, plantDisplayName, type Plant } from '../../shared/model';
-import { useMotionEnabled } from '../../shared/ui/motion';
+import { springs, useMotionEnabled } from '../../shared/ui/motion';
 import { fonts, palette, useReadableStyles } from '../../shared/ui/theme';
 import { PlantVisual } from './PlantVisual';
+import { rememberPortrait, takeReturning } from './portraitMorph';
 
 const native = Platform.OS !== 'web';
 const GAP = 20;
@@ -25,11 +26,25 @@ export function PlantCarousel({ plants, onOpen }: { plants: Plant[]; onOpen: (pl
   const scroll = useRef<ScrollViewInstance>(null);
   const scrollX = useRef(new Animated.Value(0)).current;
   const [width, setWidth] = useState(0);
-  const [index, setIndex] = useState(0);
+  // Coming back from a sheet: start on that plant and let its card settle into place.
+  const [returning] = useState(() => { const id = takeReturning(); return id && plants.some(p => p.id === id) ? id : null; });
+  const [index, setIndex] = useState(() => Math.max(0, plants.findIndex(p => p.id === returning)));
+  const settle = useRef(new Animated.Value(returning && enabled ? 0 : 1)).current;
+  const portraits = useRef<Record<string, ViewInstance | null>>({});
   const cardWidth = Math.max(220, Math.min(360, width * (width < 600 ? .78 : .34)));
   const step = cardWidth + GAP;
   const side = Math.max(0, (width - cardWidth) / 2);
   const current = Math.min(index, Math.max(0, plants.length - 1));
+  useEffect(() => {
+    if (!width) return;
+    if (index > 0) requestAnimationFrame(() => scroll.current?.scrollTo({ x: index * step, animated: false }));
+    if (returning && enabled) Animated.spring(settle, { toValue: 1, ...springs.soft, useNativeDriver: native }).start();
+  }, [width > 0]);
+  function open(plant: Plant) {
+    const node = portraits.current[plant.id];
+    if (!node || !enabled) { onOpen(plant); return; }
+    node.measureInWindow((x, y, width, height) => { rememberPortrait(plant.id, { x, y, width, height }); onOpen(plant); });
+  }
   useEffect(() => { if (index > plants.length - 1) go(Math.max(0, plants.length - 1), false); }, [plants.length]);
   function go(target: number, animated = enabled) {
     const next = Math.max(0, Math.min(plants.length - 1, target));
@@ -65,9 +80,12 @@ export function PlantCarousel({ plants, onOpen }: { plants: Plant[]; onOpen: (pl
         }]}>
           <Pressable accessibilityRole="button"
             accessibilityLabel={centred ? `Ouvrir ${name}, ${plant.room}, ${status.text}` : `Afficher ${name} au centre du carrousel`}
-            onPress={() => centred ? onOpen(plant) : go(i)}
+            onPress={() => centred ? open(plant) : go(i)}
             style={({ pressed }) => [styles.card, centred && styles.cardCentred, pressed && { opacity: .9 }]}>
-            <PlantVisual plant={plant} style={styles.photo} />
+            <Animated.View ref={(node: ViewInstance | null) => { portraits.current[plant.id] = node; }} collapsable={false}
+              style={plant.id === returning ? { opacity: settle, transform: [{ scale: settle.interpolate({ inputRange: [0, 1], outputRange: [1.12, 1] }) }] } : undefined}>
+              <PlantVisual plant={plant} style={styles.photo} />
+            </Animated.View>
             <View style={styles.copy}>
               <Text style={styles.room}>{plant.room}</Text>
               <Text numberOfLines={2} style={styles.name}>{name}</Text>

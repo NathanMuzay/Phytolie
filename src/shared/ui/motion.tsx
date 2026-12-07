@@ -4,7 +4,7 @@
 // Every effect falls back to a static render when "Réduire les animations" is on.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  Animated, Easing, Platform, Pressable, StyleSheet, Text,
+  Animated, Easing, Platform, Pressable, StyleSheet, Text, View,
   type LayoutChangeEvent, type PressableProps, type StyleProp, type TextStyle, type ViewStyle,
 } from 'react-native';
 import { useAccessibility } from '../accessibility/AccessibilityProvider';
@@ -21,23 +21,57 @@ export const springs = {
   bouncy: { tension: 220, friction: 11 },
 };
 
+/**
+ * False until the page transition has played (web), so heavy blocks mount afterwards
+ * instead of stealing frames from it. Always true when motion is reduced.
+ */
+export function useAfterTransition(delay = 520) {
+  const enabled = useMotionEnabled();
+  const [ready, setReady] = useState(!enabled || !web);
+  useEffect(() => {
+    if (ready) return;
+    const timer = setTimeout(() => setReady(true), delay);
+    return () => clearTimeout(timer);
+  }, []);
+  return ready;
+}
+
 export function useMotionEnabled() {
   return !useAccessibility().settings.reduceMotion;
 }
 
-/** Fade, rise and (on web) unblur children when they mount. `index` staggers siblings. */
-export function Reveal({ children, index = 0, delay = 0, distance = 18, scale = .98, blur = true, style }: {
+// On the web, entrances run as CSS animations: the browser composites opacity and transform
+// off the JavaScript thread, so they stay smooth while the new page is still being built.
+const injected = new Set<string>();
+function cssAnimation(name: string, css: string) {
+  if (!web || typeof document === 'undefined' || injected.has(name)) return name;
+  injected.add(name);
+  const sheet = document.createElement('style');
+  sheet.textContent = css;
+  document.head.appendChild(sheet);
+  return name;
+}
+function revealAnimation(distance: number, scale: number) {
+  const name = `reveal-${distance}-${String(scale).replace('.', '_')}`;
+  return cssAnimation(name, `@keyframes ${name} { from { opacity: 0; transform: translateY(${distance}px) scale(${scale}); } to { opacity: 1; transform: none; } }
+    [data-reveal="${name}"] { animation: ${name} 620ms cubic-bezier(.2, .9, .25, 1) both; }`);
+}
+
+/** Fade and rise children when they mount. `index` staggers siblings. */
+export function Reveal({ children, index = 0, delay = 0, distance = 18, scale = .98, style }: {
   children: ReactNode; index?: number; delay?: number; distance?: number; scale?: number; blur?: boolean; style?: StyleProp<ViewStyle>;
 }) {
   const enabled = useMotionEnabled();
-  const progress = useRef(new Animated.Value(enabled ? 0 : 1)).current;
-  const [done, setDone] = useState(!enabled);
+  const progress = useRef(new Animated.Value(enabled && native ? 0 : 1)).current;
+  const [done, setDone] = useState(!enabled || web);
   useEffect(() => {
-    if (!enabled) { progress.setValue(1); setDone(true); return; }
+    if (!enabled || web) { progress.setValue(1); setDone(true); return; }
     const animation = Animated.spring(progress, { toValue: 1, ...springs.soft, delay: delay + Math.min(index, 10) * 55, useNativeDriver: native });
     animation.start(({ finished }) => { if (finished) setDone(true); });
     return () => animation.stop();
   }, [enabled, progress, index, delay]);
+  if (web && enabled) return <Animated.View {...{ dataSet: { reveal: revealAnimation(distance, scale) } } as object}
+    style={[style, { animationDelay: `${delay + Math.min(index, 10) * 55}ms` } as object]}>{children}</Animated.View>;
   if (done) return <Animated.View style={style}>{children}</Animated.View>;
   return <Animated.View style={[style, {
     opacity: progress.interpolate({ inputRange: [0, .6, 1], outputRange: [0, 1, 1] }),
@@ -45,7 +79,7 @@ export function Reveal({ children, index = 0, delay = 0, distance = 18, scale = 
       { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [distance, 0] }) },
       { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [scale, 1] }) },
     ],
-  }, web && blur && { filter: progress.interpolate({ inputRange: [0, 1], outputRange: ['blur(6px)', 'blur(0px)'] }) } as object]}>{children}</Animated.View>;
+  }]}>{children}</Animated.View>;
 }
 
 /**
@@ -60,10 +94,26 @@ export function OrganicTransition({ children, originX = 50, originY = 0, hidden 
   const [done, setDone] = useState(!enabled);
   useEffect(() => {
     if (!enabled) { progress.setValue(1); setDone(true); return; }
+    // Web: the CSS animation below runs on its own; drop it once finished so no clip stays.
+    if (web) { const timer = setTimeout(() => setDone(true), 760); return () => clearTimeout(timer); }
     const animation = Animated.timing(progress, { toValue: 1, duration: 820, easing: Easing.bezier(.22, .9, .24, 1), useNativeDriver: native });
     animation.start(({ finished }) => { if (finished) setDone(true); });
     return () => animation.stop();
   }, [enabled, progress]);
+  if (web) {
+    // A circle grows from the tapped nav item while the page rises; a faint rim leads it.
+    // Only clip-path, opacity and transform animate: no blur, no per-frame JavaScript.
+    const x = Math.round(originX), y = Math.round(originY), rise = originY > 50 ? -22 : 22;
+    const name = cssAnimation(`organic-${x}-${y}`, `
+      @keyframes organic-${x}-${y} { from { clip-path: circle(3% at ${x}% ${y}%); transform: translateY(${rise}px); opacity: .55; } to { clip-path: circle(150% at ${x}% ${y}%); transform: none; opacity: 1; } }
+      @keyframes organic-rim-${x}-${y} { from { clip-path: circle(6% at ${x}% ${y}%); opacity: .22; } to { clip-path: circle(155% at ${x}% ${y}%); opacity: 0; } }
+      [data-organic="organic-${x}-${y}"] { animation: organic-${x}-${y} 700ms cubic-bezier(.22, .9, .24, 1) both; will-change: clip-path, transform; }
+      [data-organic-rim="organic-${x}-${y}"] { animation: organic-rim-${x}-${y} 700ms cubic-bezier(.22, .9, .24, 1) both; }`);
+    return <View style={[styles.fill, hidden && styles.hidden]}>
+      {!done && <View pointerEvents="none" aria-hidden {...{ dataSet: { organicRim: name } } as object} style={[StyleSheet.absoluteFill, { backgroundColor: colors.olive, opacity: 0 }]} />}
+      <View {...(!done ? { dataSet: { organic: name } } : {}) as object} style={styles.fill}>{children}</View>
+    </View>;
+  }
   const at = `at ${originX}% ${originY}%`;
   const reveal = (lead: number) => progress.interpolate({ inputRange: [0, 1], outputRange: [`ellipse(${lead}% ${lead}% ${at})`, `ellipse(${170 + lead}% ${190 + lead}% ${at})`] });
   return <Animated.View style={[styles.fill, hidden && styles.hidden]}>

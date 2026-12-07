@@ -18,6 +18,7 @@ import { ActionFeedback } from '../shared/ui/ActionFeedback';
 import { ActionButton as Button } from '../shared/ui/ActionButton';
 import { WaterSplashProvider, useWaterSplash } from '../shared/ui/WaterSplash';
 import { AmbientBackground, OrganicTransition, Reveal, SplitHeading } from '../shared/ui/motion';
+import { RefineFrame, SproutCloche } from '../shared/ui/flourishes';
 import { type Page } from './navigation';
 import { PlantVisual } from '../features/plants/PlantVisual';
 import { TasksScreen } from '../features/plants/TasksScreen';
@@ -183,6 +184,8 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
   const tab = modal || page === 'preferences' ? 'garden' : page;
   const setModal = (visible: boolean) => navigate(visible ? 'new' : 'garden');
   const [editingId, setEditingId] = useState<string | null>(null);
+  // Name of the first plant just added: shown growing under a glass cloche.
+  const [sprout, setSprout] = useState<string | null>(null);
   const [position, setPosition] = useState<PlantPosition | undefined>();
   const [form, setForm] = useState<Form>(initialForm);
   const [error, setFormError] = useState('');
@@ -443,7 +446,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
     try {
       if (existing) plant = recordSubstrateChange(existing, plant);
     } catch (error) { setError(error instanceof Error ? error.message : 'Substrat invalide.'); return; }
-    if (await save({ ...garden, plants: existing ? garden.plants.map(p => p.id === existing.id ? plant : p) : [...garden.plants, plant] })) { setModal(false); setNotice(existing ? 'Fiche modifiée. Historique des arrosages conservé.' : initialWatered ? 'Plante ajoutée avec son dernier arrosage connu.' : 'Plante ajoutée. Aucun arrosage n’est enregistré pour le moment.', 'success'); }
+    if (await save({ ...garden, plants: existing ? garden.plants.map(p => p.id === existing.id ? plant : p) : [...garden.plants, plant] })) { setModal(false); if (!existing && !garden.plants.some(p => !p.archivedAt)) setSprout(plantDisplayName(plant)); setNotice(existing ? 'Fiche modifiée. Historique des arrosages conservé.' : initialWatered ? 'Plante ajoutée avec son dernier arrosage connu.' : 'Plante ajoutée. Aucun arrosage n’est enregistré pour le moment.', 'success'); }
   }
   const sortedPlants = sortPlantsByUrgency(withWeather(garden.plants.filter(p => !p.archivedAt)));
   const due = sortedPlants.filter(p => daysUntil(dueDate(p)) <= 0);
@@ -486,7 +489,8 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
         return { ...p, irrigation: { ...(p.irrigation || { ...defaultIrrigation, automatic: false }), moisture: kind, checkedAt } };
       });
       if (await save({ ...garden, plants })) {
-        if (kind === 'water') splashWater();
+        // On the plant sheet the dew ripple on its portrait answers; elsewhere the full-screen splash does.
+        if (kind === 'water' && selected !== plant.id) splashWater();
         setNotice(kind === 'water' ? `Arrosage de ${plantDisplayName(plant)} enregistré.` : kind === 'moist'
           ? 'Terreau humide noté. Prochaine vérification demain.'
           : 'Terreau sec noté. Consultez la dose et vérifiez le drainage.', 'success');
@@ -546,6 +550,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
     {(!wide || appearance.textScale >= 1.5) && !modal && !current && <AppBottomNav page={page} navigate={navigate} dueCount={due.length} />}
     <PreferencesDrawer visible={preferencesOpen || page === 'preferences'} onClose={() => { setPreferencesOpen(false); if (page === 'preferences') navigate('garden'); }}
       account={{ email: account.user.email, session: account, disabled: busy || scanning || measuring, onDisconnect: () => void switchAccount(), onRevoked: () => { void (async () => { try { await scheduleQueue.current; await syncReminders([], false); } finally { onDisconnected(); } })().catch(() => {}); } }} />
+    {sprout && <SproutCloche name={sprout} onDone={() => setSprout(null)} />}
     <PagePanel dialog visible={modal} animationType="none" onRequestClose={() => { if (!scanning && !busy && !measuring) setModal(false); }}><SafeAreaView style={styles.safe}><KeyboardAvoidingView style={[styles.shell, { maxWidth: 720 }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView ref={formScroll} contentContainerStyle={[styles.content, !wide && styles.mobileContent]} keyboardShouldPersistTaps="handled">
       <View style={styles.section}><Button title="← Mes plantes" secondary disabled={scanning || busy || measuring} onPress={() => setModal(false)} /><Text style={styles.footnote}>Étape {formStep + 1} sur 3</Text></View>
       <View style={styles.formSteps}>{['La plante', 'Ses besoins', 'Récapitulatif'].map((label, index) => <Reveal key={index === formStep ? `${label}-active` : label} scale={index === formStep ? .9 : 1} distance={0} blur={false} style={[styles.formStep, index === formStep && styles.formStepActive]}><Text style={[styles.formStepText, index === formStep && styles.formStepActiveText]}>{index < formStep ? '✓' : index + 1} · {label}</Text></Reveal>)}</View>
@@ -565,14 +570,14 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
           <Button title="Visuel botanique" selected={form.photoMode === 'botanical'} disabled={busy || scanning || measuring} onPress={() => setForm(f => ({ ...f, photoMode: 'botanical' }))} />
           <Button title="Ma photo" selected={form.photoMode === 'personal'} disabled={!form.photo || busy || scanning || measuring} onPress={() => setForm(f => ({ ...f, photoMode: 'personal' }))} />
         </View>
-        <PlantVisual plant={form} style={{ height: 180, aspectRatio: undefined }} />
+        <RefineFrame active={scanning}><PlantVisual plant={form} style={{ height: 180, aspectRatio: undefined }} /></RefineFrame>
         <Text style={styles.footnote}>{form.photoMode === 'botanical' ? `${botanicalLabel(form)}. Votre photo personnelle reste conservée.` : 'Votre photo, avec le cadrage choisi pour le carnet et la fiche.'}</Text>
         {form.photoMode === 'personal' && <View style={styles.row}>
           <Button title="Photo entière" selected={form.photoFit === 'contain'} onPress={() => setForm(f => ({ ...f, photoFit: 'contain' }))} />
           <Button title="Remplir le cadre" selected={form.photoFit === 'cover'} onPress={() => setForm(f => ({ ...f, photoFit: 'cover' }))} />
         </View>}
       </View>
-      {!!suggestions.length && <View style={styles.task}><Text style={styles.sectionTitle}>Quelle plante reconnaissez-vous ?</Text><Text style={styles.body}>Choisissez l’espèce proposée par plant.id.</Text>{suggestions.map((item, index) => <Button key={`${item.scientificName}-${index}`} secondary={form.species !== item.scientificName || form.identificationSource !== 'plant.id'} title={`${item.commonName} (${item.scientificName}) · ${Math.round(item.confidence * 100)} %`} onPress={() => applyIdentification(item)} disabled={scanning || measuring || busy} />)}<Button title="Aucune : saisir l’espèce manuellement" secondary onPress={manualIdentification} disabled={scanning || measuring || busy} /></View>}
+      {!!suggestions.length && <Reveal><View style={styles.task}><Text style={styles.sectionTitle}>Quelle plante reconnaissez-vous ?</Text><Text style={styles.body}>Choisissez l’espèce proposée par plant.id.</Text>{suggestions.map((item, index) => <Button key={`${item.scientificName}-${index}`} secondary={form.species !== item.scientificName || form.identificationSource !== 'plant.id'} title={`${item.commonName} (${item.scientificName}) · ${Math.round(item.confidence * 100)} %`} onPress={() => applyIdentification(item)} disabled={scanning || measuring || busy} />)}<Button title="Aucune : saisir l’espèce manuellement" secondary onPress={manualIdentification} disabled={scanning || measuring || busy} /></View></Reveal>}
       {!!form.species && <View style={styles.task}><Text style={styles.sectionTitle}>Fiche d’entretien · {form.species}</Text>{!!form.family && <Text style={styles.body}>Famille : {form.family}</Text>}{!!form.description && <Text style={styles.body}>{form.description}{'\n'}Source : plant.id</Text>}<Text style={styles.body}>Terreau : {form.soil}{'\n'}Vérification tous les {preview.interval} jours{preview.amount > 0 ? ` · environ ${preview.amount} ml si le terreau est sec` : ''}.</Text><Text style={styles.footnote}>Repères indicatifs, modifiables ci-dessous. Vérifiez le terreau.</Text></View>}
       {!!scanStatus && <Text accessibilityLiveRegion="polite" style={styles.scanStatus}>{scanStatus}</Text>}
       </>}
