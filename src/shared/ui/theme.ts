@@ -18,6 +18,8 @@ export function useLightTheme() {
 export const fonts = {
   // A fine, tightly tracked system grotesque: no web font download, nothing sent to a font CDN.
   editorial: Platform.select({ web: '"Segoe UI Variable Display", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Helvetica Neue", system-ui, sans-serif', ios: 'System', default: 'sans-serif' }),
+  // Small technical readouts (landing page), so decoding glyphs keep a steady width.
+  mono: Platform.select({ web: '"Cascadia Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace', ios: 'Menlo', default: 'monospace' }),
   annotation: Platform.select({ web: '"Segoe UI Variable Text", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Helvetica Neue", system-ui, sans-serif', ios: 'System', default: 'sans-serif' }),
 };
 export const botanicalPhoto = require('../../../assets/botanical/monstera.jpg');

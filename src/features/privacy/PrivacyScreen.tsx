@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { GooeySearch } from '../../shared/ui/GooeySearch';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ActionButton } from '../../shared/ui/ActionButton';
-import { fonts, palette, useReadableStyles, useThemePalette } from '../../shared/ui/theme';
+import { fonts, palette, useReadableStyles } from '../../shared/ui/theme';
 import { dataUses, privacyBases, privacyNotice, type DataUse } from './privacy';
 
 function DataCard({ item }: { item: DataUse }) {
@@ -18,7 +19,6 @@ function DataCard({ item }: { item: DataUse }) {
 }
 export function PrivacyScreen({ onBack, backLabel = 'Mon espace' }: { onBack: () => void; backLabel?: string }) {
   const styles = useReadableStyles(baseStyles);
-  const colors = useThemePalette();
   const [query, setQuery] = useState('');
   const [linkError, setLinkError] = useState('');
   const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -34,7 +34,7 @@ export function PrivacyScreen({ onBack, backLabel = 'Mon espace' }: { onBack: ()
     <View style={styles.intro}><Text style={styles.eyebrow}>VOS DONNÉES, EN CLAIR</Text><Text accessibilityRole="header" style={styles.title}>Confidentialité et données personnelles</Text><Text style={styles.body}>Cette notice explique quelles données Phytolie utilise, pour quoi faire, avec qui elles sont partagées et comment exercer vos droits.</Text><Text style={styles.small}>Version du {privacyNotice.updatedAt} · Application web et mobile</Text></View>
     <View style={styles.summary}><Text accessibilityRole="header" style={styles.sectionTitle}>L’essentiel</Text><Text style={styles.body}>Votre compte sert à retrouver votre collection. Les photos, la météo, le plan et le partage de soins sont des fonctions facultatives. Les analyses de photos et la météo font intervenir des services externes. Vous pouvez utiliser la saisie manuelle et désactiver la météo ou les rappels.</Text></View>
     <View style={styles.panel}><Text accessibilityRole="header" style={styles.sectionTitle}>Responsable et contact</Text><Text selectable style={styles.label}>{privacyNotice.controller}</Text><Text selectable style={styles.body}>{privacyNotice.email}</Text><ActionButton title="Préparer une demande par e-mail" onPress={() => void open(contact)} /><Text style={styles.small}>Ce bouton ouvre votre application de messagerie. Aucun message n’est envoyé automatiquement.</Text></View>
-    <View style={styles.intro}><Text accessibilityRole="header" style={styles.sectionTitle}>À quoi sert chaque donnée ?</Text><Text style={styles.body}>Ouvrez une catégorie pour consulter les champs utilisés, leurs destinataires, leur conservation et leur base légale.</Text><TextInput accessibilityLabel="Rechercher une donnée dans la notice de confidentialité" value={query} onChangeText={setQuery} placeholder="Ex. : photo, e-mail, ville, historique…" placeholderTextColor={colors.muted} style={styles.input} autoCorrect={false} returnKeyType="search" /><Text accessibilityLiveRegion="polite" style={styles.small}>{visible.length} catégorie{visible.length > 1 ? 's' : ''} sur {dataUses.length}</Text></View>
+    <View style={styles.intro}><Text accessibilityRole="header" style={styles.sectionTitle}>À quoi sert chaque donnée ?</Text><Text style={styles.body}>Ouvrez une catégorie pour consulter les champs utilisés, leurs destinataires, leur conservation et leur base légale.</Text><GooeySearch accessibilityLabel="Rechercher une donnée dans la notice de confidentialité" value={query} onChangeText={setQuery} placeholder="Photo, e-mail, ville…" label="Chercher une donnée" /><Text accessibilityLiveRegion="polite" style={styles.small}>{visible.length} catégorie{visible.length > 1 ? 's' : ''} sur {dataUses.length}</Text></View>
     <View style={styles.categories}>{visible.map(item => <DataCard key={item.id} item={item} />)}{!visible.length && <View style={styles.panel}><Text style={styles.body}>Aucune catégorie ne correspond à cette recherche.</Text><ActionButton title="Effacer la recherche" secondary onPress={() => setQuery('')} /></View>}</View>
     <View style={styles.panel}><Text accessibilityRole="header" style={styles.sectionTitle}>Qui reçoit les données ?</Text>
       <Text style={styles.body}>Le responsable et les personnes habilitées à exploiter l’API peuvent accéder aux données nécessaires à son fonctionnement. La personne que vous invitez ne reçoit que les plantes confiées et les consignes, pendant la période autorisée.</Text>

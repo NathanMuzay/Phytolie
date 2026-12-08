@@ -22,6 +22,9 @@ import { RefineFrame, SproutCloche } from '../shared/ui/flourishes';
 import { Details, DetailText } from '../shared/ui/Details';
 import { webJpeg } from '../shared/images';
 import { ScanScreen } from '../features/scan/ScanScreen';
+import { GooeySearch } from '../shared/ui/GooeySearch';
+import { LandingPage } from '../features/landing/LandingPage';
+import { ReviewEditor } from '../features/reviews/ReviewEditor';
 import { type Page } from './navigation';
 import { PlantVisual } from '../features/plants/PlantVisual';
 import { TasksScreen } from '../features/plants/TasksScreen';
@@ -126,9 +129,12 @@ function AppContent() {
     return () => { clearTimeout(timer); subscription.remove(); };
   }, [account, navigate, invitation]);
   if (invitation !== null) return <GuestCareScreen key={invitation} invitation={invitation} onExit={exitInvitation} />;
-  if (!account && page === 'privacy') return <SafeAreaView style={{ flex: 1, backgroundColor: colors.paper }}><ScrollView contentContainerStyle={{ padding: 24, gap: 24, width: '100%', maxWidth: 980, alignSelf: 'center' }}><PrivacyScreen onBack={() => navigate('account')} backLabel="Connexion" /></ScrollView></SafeAreaView>;
-  if (!account || page === 'account') return <><AccountScreen onOpenInvitation={openInvitation} onPrivacy={() => navigate('privacy')} onPreferences={() => setSignedOutPreferences(true)} onConnected={session => { setAccount(session); navigate('garden'); }} /><PreferencesDrawer visible={signedOutPreferences || page === 'preferences'} onClose={() => { setSignedOutPreferences(false); if (page === 'preferences') navigate('account'); }} /></>;
-  return <GardenApp page={page} navigate={navigate} key={account.user.id} account={account} onOpenInvitation={openInvitation} onDisconnected={() => { setAccount(null); navigate('account'); }} />;
+  if (!account && page === 'privacy') return <SafeAreaView style={{ flex: 1, backgroundColor: colors.paper }}><ScrollView contentContainerStyle={{ padding: 24, gap: 24, width: '100%', maxWidth: 980, alignSelf: 'center' }}><PrivacyScreen onBack={() => navigate('garden')} backLabel="Accueil" /></ScrollView></SafeAreaView>;
+  const signedOutDrawer = <PreferencesDrawer visible={signedOutPreferences || page === 'preferences'} onClose={() => { setSignedOutPreferences(false); if (page === 'preferences') navigate('garden'); }} />;
+  // Signed out: the public landing page, with the sign-in and sign-up forms one step away.
+  if (!account && page !== 'account' && page !== 'register') return <><LandingPage onLogin={() => navigate('account')} onRegister={() => navigate('register')} onPrivacy={() => navigate('privacy')} onPreferences={() => setSignedOutPreferences(true)} />{signedOutDrawer}</>;
+  if (!account || page === 'account') return <><AccountScreen key={page} initialMode={page === 'register' ? 'register' : 'login'} onBack={account ? undefined : () => navigate('garden')} onOpenInvitation={openInvitation} onPrivacy={() => navigate('privacy')} onPreferences={() => setSignedOutPreferences(true)} onConnected={session => { setAccount(session); navigate('garden'); }} />{signedOutDrawer}</>;
+  return <GardenApp page={page === 'register' ? 'garden' : page} navigate={navigate} key={account.user.id} account={account} onOpenInvitation={openInvitation} onDisconnected={() => { setAccount(null); navigate('account'); }} />;
 }
 
 function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }: { page: Page; navigate: (page: Page) => void; account: AccountSession; onOpenInvitation: (code: string) => void; onDisconnected: () => void }) {
@@ -521,11 +527,12 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
         <View style={styles.task}><Text style={styles.sectionTitle}>Vos données personnelles</Text><Text style={styles.body}>Découvrez quelles données sont utilisées, pourquoi, à qui elles sont transmises et comment exercer vos droits.</Text><Button title="Confidentialité et données personnelles (RGPD)" secondary onPress={() => navigate('privacy')} /></View>
         <View style={styles.row}><Button title="Ma maison ↗" secondary onPress={() => navigate('home')} /><Button title="Personne de confiance ↗" secondary onPress={() => navigate('caretaker')} /></View>
         {account && <View style={styles.task}><Text style={styles.sectionTitle}>Ma collection en ligne</Text><Text style={styles.body}>Collection sauvegardée sur le serveur, actualisée à chaque retour dans Mes plantes. Sur téléphone, tirez la liste vers le bas pour l’actualiser.</Text><Button title="Importer mes plantes locales" secondary disabled={disabled} onPress={() => void importLocalGarden()} /><Text style={styles.footnote}>Import des plantes absentes et de leurs photos. Si les plans diffèrent, replacez les plantes importées.</Text></View>}
+        {account && <ReviewEditor session={account} />}
         <View style={[styles.settingsGrid, { flexDirection: twoSettingsColumns ? 'row' : 'column' }]} >
         <View style={[styles.task, twoSettingsColumns && styles.settingsPanel]}><View style={styles.section}><Text style={styles.sectionTitle}>Rappels à {garden.reminderTime ?? DEFAULT_REMINDER_TIME}</Text><Switch accessibilityLabel="Activer les rappels quotidiens" value={garden.reminders} disabled={disabled || Platform.OS === 'web'} trackColor={{ true: palette.olive }} onValueChange={async value => { try { if (value && !(await requestReminders())) { setNotice('Autorisez les notifications dans les paramètres Android.'); return; } await save({ ...garden, reminders: value }); } catch { setNotice('Impossible d’activer les notifications sur cet appareil.'); } }} /></View><Field label="Heure des rappels (HH:MM)" value={reminderTimeInput} onChange={value => { setReminderTimeInput(value); setReminderError(''); }} placeholder="09:00" /><Button title="Enregistrer l’heure" secondary disabled={disabled} onPress={() => void saveReminderTime()} />{!!reminderError && <Text accessibilityRole="alert" style={styles.error}>{reminderError}</Text>}{!!reminderStatus && <Text accessibilityLiveRegion="polite" style={styles.body}>{reminderStatus}</Text>}<Text style={styles.body}>{Platform.OS === 'web' ? 'Les notifications locales sont disponibles dans l’application Android.' : 'Rappel quotidien à l’échéance, jusqu’à confirmation. Programmation sur 30 jours renouvelée à l’ouverture. Après un changement de fuseau horaire, rouvrez l’application.'}</Text></View>
         <View style={[styles.task, twoSettingsColumns && styles.settingsPanel]}>
           <Text style={styles.sectionTitle}>Météo extérieure</Text>
-          <Field label="Rechercher une ville" value={cityQuery} onChange={setCityQuery} placeholder="Paris" />
+          <GooeySearch accessibilityLabel="Rechercher une ville" label="Chercher une ville" value={cityQuery} onChangeText={setCityQuery} onSubmit={() => void findCities()} placeholder="Paris, Lyon…" disabled={disabled || searchingCity} />
           <Button title={searchingCity ? 'Recherche…' : 'Rechercher'} secondary disabled={disabled || searchingCity} onPress={() => void findCities()} />
           {!!citySearchStatus && <Text accessibilityLiveRegion="polite" style={styles.body}>{citySearchStatus}</Text>}
           {cities.map(city => <Button key={city.id} secondary title={`${city.name}, ${city.admin1 || ''}, ${city.country || ''}`} disabled={disabled} onPress={() => void selectCity(city)} />)}

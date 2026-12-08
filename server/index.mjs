@@ -7,6 +7,7 @@ import { identifyImage, IdentificationError } from './identification.mjs';
 import { reconstructFloor } from './floorPlan.mjs';
 import { detectDimensions, MeasurementError } from './measurement.mjs';
 import { readPlantLabel, LabelError } from './label.mjs';
+import { openReviews } from './reviews.mjs';
 import { securityConfig, createSecurity, requestIdentity, securityHeaders } from './security.mjs';
 
 process.umask(0o077);
@@ -17,6 +18,7 @@ const API_KEY = process.env.PLANT_ID_API_KEY;
 const accounts = openAccounts(process.env.FOLIA_DB_PATH || resolve('data/folia.sqlite'));
 const delegations = openDelegations(accounts, HttpError);
 const security = createSecurity(accounts.db, config);
+const reviews = openReviews(accounts.db);
 const MINUTE = 60000, DAY = 86400000;
 
 function send(response, status, payload) {
@@ -46,6 +48,9 @@ function methodFor(path) {
   if (path === '/guest/garden') return ['GET'];
   if (path === '/guest/water') return ['POST'];
   if (path === '/health') return ['GET'];
+  if (path === '/reviews') return ['GET', 'POST'];
+  if (path === '/reviews/mine') return ['GET'];
+  if (path === '/reviews/delete') return ['POST'];
   if (path === '/garden') return ['GET', 'PUT'];
   if (path === '/delegations') return ['GET', 'POST'];
   if (path === '/delegations/activity') return ['GET'];
@@ -102,6 +107,10 @@ const server = createServer({ maxHeaderSize: 8192, headersTimeout: 10000, reques
       security.consume('guest-water', token || 'missing', 30, MINUTE);
       return send(response, 200, delegations.waterWithLink(token, await readJson(request, 4096)));
     }
+    if (route === '/reviews' && request.method === 'GET') {
+      security.consume('reviews-ip', ip, 60, MINUTE);
+      return send(response, 200, reviews.list());
+    }
     const user = accounts.authenticate(token); userId = user.id;
     security.consume('http-user', user.id, 120, MINUTE);
     if (route === '/auth/logout') { accounts.logout(token); return send(response, 200, { ok: true }); }
@@ -110,6 +119,12 @@ const server = createServer({ maxHeaderSize: 8192, headersTimeout: 10000, reques
       security.consume('password-user', user.id, 5, 15 * MINUTE);
       releases.push(security.acquire('password-hashing', 2));
       return send(response, 200, await accounts.changePassword(token, await readJson(request, 4096)));
+    }
+    if (route === '/reviews/mine') return send(response, 200, reviews.mine(user.id));
+    if (route === '/reviews/delete') return send(response, 200, reviews.remove(user.id));
+    if (route === '/reviews') {
+      security.consume('review-write', user.id, 10, DAY);
+      return send(response, 200, reviews.save(user.id, await readJson(request, 4096)));
     }
     if (route === '/floor-plan') {
       security.consume('floor-plan-user', user.id, 10, MINUTE);

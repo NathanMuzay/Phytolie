@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { GooeySearch } from '../../shared/ui/GooeySearch';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useAccessibility } from '../../shared/accessibility/AccessibilityProvider';
 import { plantDisplayName, daysUntil, dueDate, sortPlantsByUrgency, type Plant } from '../../shared/model';
 import { ActionButton } from '../../shared/ui/ActionButton';
-import { fonts, night, palette, space, useReadableStyles, useThemePalette } from '../../shared/ui/theme';
+import { fonts, night, palette, space, useReadableStyles } from '../../shared/ui/theme';
 import { Canopy } from '../../shared/ui/Canopy';
 import { LivingGarden } from './LivingGarden';
 import { PlantCarousel } from './PlantCarousel';
@@ -18,7 +19,6 @@ export function CollectionScreen({ plants, disabled, onAdd, onOpen, onTasks, onS
   const styles = useReadableStyles(baseStyles);
   // The garden and the carousel are the heaviest blocks: build them once the page has arrived.
   const settled = useAfterTransition();
-  const colors = useThemePalette();
   const { width } = useWindowDimensions();
   const { settings } = useAccessibility();
   const wide = Platform.OS === 'web' && width >= 860;
@@ -63,8 +63,7 @@ export function CollectionScreen({ plants, disabled, onAdd, onOpen, onTasks, onS
     {!!plants.length && <View style={styles.sortRow}>{[false, true].map(value => <ActionButton key={String(value)} title={`${value ? 'Archivées' : 'Actives'} (${plants.filter(p => !!p.archivedAt === value).length})`} selected={archived === value} onPress={() => { setArchived(value); reset(); }} />)}</View>}
     {!!plants.length && <View style={styles.tools}>
       <View style={styles.sectionHeading}><Text accessibilityRole="header" style={styles.sectionTitle}>{archived ? 'Plantes archivées' : 'Mon herbier'}</Text><Text accessibilityLiveRegion="polite" style={styles.small}>{visible.length} sur {scope.length} plante{plants.length > 1 ? 's' : ''}</Text></View>
-      <Text style={styles.label}>Rechercher dans la collection</Text>
-      <View style={styles.search}><Text accessible={false} style={styles.searchIcon}>⌕</Text><TextInput accessibilityLabel="Rechercher une plante, une espèce ou une pièce" placeholder="Rechercher une plante, une espèce…" placeholderTextColor={colors.muted} value={query} onChangeText={setQuery} autoCorrect={false} returnKeyType="search" style={styles.searchInput} />{!!query && <Pressable accessibilityRole="button" accessibilityLabel="Effacer la recherche" onPress={() => setQuery('')} style={styles.clear}><Text style={styles.body}>×</Text></Pressable>}</View>
+      <GooeySearch value={query} onChangeText={setQuery} accessibilityLabel="Rechercher une plante, une espèce ou une pièce" placeholder="Plante, espèce, pièce…" label="Rechercher" />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters} accessibilityLabel="Filtrer par pièce">
         {[null, ...rooms].map(value => <Pressable key={value ?? '__all'} accessibilityRole="button" aria-pressed={activeRoom === value} accessibilityState={{ selected: activeRoom === value }} onPress={() => setRoom(value)} style={[styles.chip, activeRoom === value && styles.chipActive]}><Text style={[styles.chipText, activeRoom === value && styles.chipActiveText]}>{value ?? 'Toutes les pièces'}</Text></Pressable>)}
       </ScrollView>

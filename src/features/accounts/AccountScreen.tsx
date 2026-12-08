@@ -9,7 +9,7 @@ import { useAccessibility } from '../../shared/accessibility/AccessibilityProvid
 import { useRef, useState } from 'react';
 import { ScrollView, Text, TextInput, Pressable, StyleSheet, KeyboardAvoidingView, Platform, View, useWindowDimensions, type TextInputInstance } from 'react-native';
 import { authenticate, type AccountSession } from './accountApi';
-export function AccountScreen({ onConnected, onPreferences, onPrivacy, onOpenInvitation }: { onOpenInvitation: (code: string) => void; onPrivacy: () => void; onConnected: (session: AccountSession) => void; onPreferences: () => void }) {
+export function AccountScreen({ onConnected, onPreferences, onPrivacy, onOpenInvitation, initialMode = 'login', onBack }: { onOpenInvitation: (code: string) => void; onPrivacy: () => void; onConnected: (session: AccountSession) => void; onPreferences: () => void; initialMode?: 'login' | 'register'; onBack?: () => void }) {
   const styles = useReadableStyles(baseStyles);
   const colors = useThemePalette();
   const { width } = useWindowDimensions();
@@ -17,7 +17,7 @@ export function AccountScreen({ onConnected, onPreferences, onPrivacy, onOpenInv
   const wide = Platform.OS === 'web' && width >= 1000 && settings.textScale < 1.5;
   const passwordInput = useRef<TextInputInstance>(null);
   const confirmationInput = useRef<TextInputInstance>(null);
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [confirmation, setConfirmation] = useState('');
   const [invitationInput, setInvitationInput] = useState(''), [showInvitation, setShowInvitation] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -51,6 +51,7 @@ export function AccountScreen({ onConnected, onPreferences, onPrivacy, onOpenInv
       <View style={styles.welcomeCopy}><SplitHeading text="Chaque plante a son rythme. Phytolie le retient pour vous." style={styles.welcomeTitle} delay={200} /><Text style={styles.welcomeText}>Arrosages, rempotages, lumière de chaque pièce : vos plantes et leurs prochains soins au même endroit.</Text></View>
     </Canopy> : <View style={styles.welcomeRow}><View style={styles.welcome}><Text style={styles.brand}>Phytolie<Text style={styles.dot}>.</Text></Text><Text style={styles.small}>Le carnet de soins de vos plantes.</Text></View><GrowingPlant progress={growth} height={150} /></View>}
     <View style={[styles.form, wide && styles.formWide]}>
+      {onBack && <Pressable accessibilityRole="link" onPress={onBack} style={styles.accessibility}><Text style={styles.accessibilityText}>← Découvrir Phytolie</Text></Pressable>}
       <ActionButton title="J’ai reçu un accès à un jardin" secondary disabled={busy} onPress={() => setShowInvitation(value => !value)} />
       {showInvitation && <View style={styles.field}><Text style={styles.text}>Collez le lien ou le code reçu pour ouvrir le jardin sans connexion.</Text><Text style={styles.label}>Lien ou code du jardin partagé</Text><TextInput accessibilityLabel="Lien ou code du jardin partagé" editable={!busy} value={invitationInput} onChangeText={setInvitationInput} autoCapitalize="none" autoCorrect={false} style={styles.input} aria-invalid={invalidField === 'invitation'} />{errorFor('invitation')}<ActionButton title="Ouvrir le jardin partagé" secondary disabled={busy} onPress={() => { const code = invitationCode(invitationInput); if (!code) { fieldError('invitation', 'Lien ou code invalide. Copiez le lien complet reçu.'); return; } onOpenInvitation(code); }} /></View>}
       <View style={styles.tabs}>{([['login', 'Connexion'], ['register', 'Inscription']] as const).map(([value, label]) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: mode === value, disabled: busy }} disabled={busy} onPress={() => changeMode(value)} style={[styles.tab, mode === value && styles.tabActive]}><Text style={[styles.tabText, mode === value && styles.tabActiveText]}>{label}</Text></Pressable>)}</View>

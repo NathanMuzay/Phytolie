@@ -65,3 +65,10 @@ export const revokeDelegation = (session: AccountSession, id: string) => request
 export const loadSharedGarden = (session: AccountSession, id: string): Promise<SharedGarden> => request(`/delegations/${encodeURIComponent(id)}/garden`, 'GET', session.token);
 export const waterSharedPlant = (session: AccountSession, id: string, plantId: string): Promise<SharedGarden> => request(`/delegations/${encodeURIComponent(id)}/water`, 'POST', session.token, { plantId });
 export const loadCaretakerActivity = (session: AccountSession): Promise<{ activity: { plantId: string; wateredAt: string; email: string; viaLink: number }[] }> => request('/delegations/activity', 'GET', session.token);
+
+export type Review = { name: string; rating: number; text: string; createdAt: string };
+export type ReviewList = { reviews: Review[]; count: number; average: number | null };
+export const loadReviews = (): Promise<ReviewList> => request('/reviews', 'GET');
+export const loadMyReview = (session: AccountSession): Promise<{ review: Review | null }> => request('/reviews/mine', 'GET', session.token);
+export const saveReview = (session: AccountSession, input: { name: string; rating: number; text: string }): Promise<{ review: Review | null }> => request('/reviews', 'POST', session.token, input);
+export const deleteReview = (session: AccountSession): Promise<{ review: null }> => request('/reviews/delete', 'POST', session.token);

@@ -43,7 +43,7 @@ export function useMotionEnabled() {
 // On the web, entrances run as CSS animations: the browser composites opacity and transform
 // off the JavaScript thread, so they stay smooth while the new page is still being built.
 const injected = new Set<string>();
-function cssAnimation(name: string, css: string) {
+export function cssAnimation(name: string, css: string) {
   if (!web || typeof document === 'undefined' || injected.has(name)) return name;
   injected.add(name);
   const sheet = document.createElement('style');
@@ -126,7 +126,7 @@ export function OrganicTransition({ children, originX = 50, originY = 0, hidden 
 }
 
 /** Heading whose words rise one after another out of a clipping line (SplitText / BlurText). */
-export function SplitHeading({ text, style, delay = 0 }: { text: string; style: StyleProp<TextStyle>; delay?: number }) {
+export function SplitHeading({ text, style, delay = 0, center = false }: { text: string; style: StyleProp<TextStyle>; delay?: number; center?: boolean }) {
   const enabled = useMotionEnabled();
   const words = text.split(/\s+/).filter(Boolean);
   const values = useRef<Animated.Value[]>([]);
@@ -138,10 +138,10 @@ export function SplitHeading({ text, style, delay = 0 }: { text: string; style: 
     const timer = setTimeout(() => animation.start(), delay);
     return () => { clearTimeout(timer); animation.stop(); };
   }, [enabled, text, delay]);
-  if (!enabled) return <Text accessibilityRole="header" style={style}>{text}</Text>;
+  if (!enabled) return <Text accessibilityRole="header" style={[style, center && { textAlign: 'center' }]}>{text}</Text>;
   const flat = StyleSheet.flatten(style) ?? {};
   const gap = (flat.fontSize ?? 16) * .26;
-  return <Animated.View accessible accessibilityRole="header" accessibilityLabel={text} style={styles.words}>
+  return <Animated.View accessible accessibilityRole="header" accessibilityLabel={text} style={[styles.words, center && { justifyContent: 'center' }]}>
     {words.map((word, i) => {
       const value = values.current[i];
       return <Animated.View key={`${word}-${i}`} aria-hidden style={[styles.wordClip, { marginRight: i < words.length - 1 ? gap : 0 }]}>

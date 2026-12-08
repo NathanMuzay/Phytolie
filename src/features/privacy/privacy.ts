@@ -115,6 +115,14 @@ export const dataUses: DataUse[] = [
     retention: 'Préférences jusqu’à réinitialisation ou effacement du stockage de l’application. Ancien carnet et fichiers locaux jusqu’à leur effacement sur l’appareil. La déconnexion n’efface pas automatiquement ces données locales.', basis: 'service',
   },
   {
+    id: 'reviews', title: 'Avis publics',
+    purpose: 'Afficher sur la page d’accueil les avis laissés par les personnes qui utilisent Phytolie.',
+    data: 'Prénom ou pseudo choisi, note de 1 à 5, texte de l’avis, date de publication et identifiant du compte qui l’a écrit. L’adresse e-mail n’est jamais affichée.',
+    required: 'Facultatif : un avis n’est publié que si vous l’écrivez depuis Mon espace. Vous pouvez le modifier ou le supprimer à tout moment.',
+    recipients: 'API Phytolie. Le prénom, la note, le texte et la date sont publics : toute personne qui ouvre la page d’accueil peut les lire.',
+    retention: 'Jusqu’à sa suppression dans Mon espace ou une demande d’effacement au responsable.', basis: 'service',
+  },
+  {
     id: 'security', title: 'Sécurité, quotas et journaux techniques',
     purpose: 'Limiter les tentatives de connexion, protéger les comptes, maîtriser les appels externes et diagnostiquer les incidents.',
     data: 'Adresse IP reçue lors des requêtes puis pseudonymisée dans les compteurs et journaux applicatifs ; identifiant de compte ; identifiant et date de requête, route technique, méthode, statut HTTP et durée. Les compteurs de connexion peuvent utiliser une empreinte de l’adresse e-mail. Le code ne journalise pas les corps des requêtes, les mots de passe, les jetons ni les photos.',

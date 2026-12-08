@@ -1,7 +1,8 @@
 // "En magasin": identify a plant from its shop label (barcode + printed name), a photo of
 // the plant or its name, then show whether it would thrive in the user's home, room by room.
 import { useState } from 'react';
-import { Image, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Platform, StyleSheet, Text, View } from 'react-native';
+import { GooeySearch } from '../../shared/ui/GooeySearch';
 import * as ImagePicker from 'expo-image-picker';
 import type { HomePlan } from '../home/home';
 import type { Plant } from '../../shared/model';
@@ -106,7 +107,7 @@ export function ScanScreen({ token, home, plants, onAdd, onPlan }: {
         <ActionButton title={busy === 'plant' ? 'Identification…' : 'Photographier la plante'} pending={busy === 'plant'} secondary disabled={!!busy} onPress={() => void scanPlant(true)} />
       </View>
       <View style={styles.typeRow}>
-        <TextInput accessibilityLabel="Nom de la plante" placeholder="Ou tapez son nom : Monstera, pothos…" placeholderTextColor={palette.muted} value={typed} onChangeText={setTyped} onSubmitEditing={submitTyped} maxLength={120} style={styles.input} />
+        <GooeySearch accessibilityLabel="Nom de la plante" placeholder="Monstera, pothos…" label="Taper son nom" value={typed} onChangeText={setTyped} onSubmit={submitTyped} disabled={!!busy} style={styles.gooey} />
         <ActionButton title="Vérifier" secondary disabled={!!busy} onPress={submitTyped} />
       </View>
       {!!photo && <RefineFrame active={!!busy} style={styles.photoFrame}><Image source={{ uri: photo }} resizeMode="contain" style={styles.photo} /></RefineFrame>}
@@ -170,6 +171,7 @@ const baseStyles = StyleSheet.create({
   cardTitle: { fontSize: 18, fontWeight: '600', color: palette.ink },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   or: { fontSize: 13, color: palette.muted, marginTop: 4 },
+  gooey: { flexGrow: 1, flexBasis: 220, width: 'auto' },
   typeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'center' },
   input: { flexGrow: 1, flexBasis: 220, minHeight: 48, paddingHorizontal: 14, borderRadius: 10, borderWidth: 1, borderColor: palette.line, backgroundColor: palette.paper, color: palette.ink, fontSize: 15 },
   photoFrame: { borderRadius: 12, overflow: 'hidden', backgroundColor: palette.paper },
