@@ -1,17 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultAccessibility, parseAccessibility, TEXT_SCALES, readableTextMetrics } from '../src/shared/accessibility/accessibility.ts';
-import { palette, contrastPalette, darkPalette } from '../src/shared/ui/appearance.ts';
+import { palette, contrastPalette, darkPalette, dayPalette } from '../src/shared/ui/appearance.ts';
 
 test('Preferences survive storage roundtrip, including 200% text and disabled OS animations', () => {
-  const chosen = { textScale: 2, highContrast: true, simpleFont: true, spaciousText: true, reduceMotion: false, darkMode: true };
+  const chosen = { textScale: 2, highContrast: true, simpleFont: true, spaciousText: true, reduceMotion: false, theme: 'day' };
   assert.deepEqual(parseAccessibility(JSON.stringify(chosen), { ...defaultAccessibility, reduceMotion: true }), chosen);
   for (const textScale of TEXT_SCALES) assert.equal(parseAccessibility(JSON.stringify({ textScale })).textScale, textScale);
 });
 test('Missing, corrupt and unsupported stored values fall back without accepting truthy strings', () => {
   const defaults = { ...defaultAccessibility, reduceMotion: true };
   for (const raw of [null, '', '{', 'null', '[]', '42']) assert.deepEqual(parseAccessibility(raw, defaults), defaults);
-  assert.deepEqual(parseAccessibility(JSON.stringify({ textScale: 999, highContrast: 'true', simpleFont: 1, spaciousText: null, reduceMotion: 'false', darkMode: 'true' }), defaults), defaults);
+  assert.deepEqual(parseAccessibility(JSON.stringify({ textScale: 999, highContrast: 'true', simpleFont: 1, spaciousText: null, reduceMotion: 'false', theme: 'dusk' }), defaults), defaults);
+  assert.equal(parseAccessibility('{"darkMode":true}').theme, 'black');
+  assert.equal(parseAccessibility('{"darkMode":false}').theme, 'night');
   assert.deepEqual(parseAccessibility('{"textScale":1.5,"highContrast":true}', defaults), { ...defaults, textScale: 1.5, highContrast: true });
 });
 function luminance(hex) {
@@ -23,7 +25,7 @@ function ratio(a, b) {
   return (values[0] + .05) / (values[1] + .05);
 }
 test('Every palette keeps text and button labels legible on every surface', () => {
-  for (const colors of [palette, contrastPalette, darkPalette]) {
+  for (const colors of [palette, contrastPalette, darkPalette, dayPalette]) {
     for (const text of ['ink', 'muted', 'olive', 'terracotta']) {
       for (const background of ['paper', 'surface', 'sage']) {
         assert.ok(ratio(colors[text], colors[background]) >= 4.5, `${text} on ${background}: ${ratio(colors[text], colors[background])}`);
@@ -32,7 +34,7 @@ test('Every palette keeps text and button labels legible on every surface', () =
     assert.ok(ratio(colors.onTerracotta, colors.forest) >= 4.5);
     assert.ok(ratio(colors.onTerracotta, colors.danger) >= 4.5);
   }
-  for (const colors of [palette, contrastPalette, darkPalette]) assert.ok(ratio(colors.onTerracotta, colors.terracotta) >= 4.5);
+  for (const colors of [palette, contrastPalette, darkPalette, dayPalette]) assert.ok(ratio(colors.onTerracotta, colors.terracotta) >= 4.5);
 });
 
 test('Text zoom and spacing keep implicit font sizes finite and scale desktop body text', () => {

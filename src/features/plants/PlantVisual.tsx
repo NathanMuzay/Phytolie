@@ -21,7 +21,7 @@ export function PlantVisual({ plant, style, reveal = false, credit = false }: {
   const styles = useReadableStyles(baseStyles);
   const { settings } = useAccessibility();
   // Night theme: the bright studio photos are dimmed slightly and fade into the card.
-  const toned = Platform.OS === 'web' && !settings.highContrast;
+  const toned = Platform.OS === 'web' && !settings.highContrast && settings.theme !== 'day';
   const animate = reveal && !settings.reduceMotion;
   const progress = useRef(new Animated.Value(0)).current;
   const [frameWidth, setFrameWidth] = useState(0);

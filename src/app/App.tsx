@@ -502,7 +502,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
     lastWatered: editingId ? garden.plants.find(p => p.id === editingId)?.lastWatered ?? null : lastWateredInput && /^\d{4}-\d{2}-\d{2}$/.test(lastWateredInput) ? `${lastWateredInput}T00:00:00` : null,
     createdAt: garden.plants.find(p => p.id === editingId)?.createdAt ?? new Date().toISOString() });
   const noticeMessage = <ActionFeedback {...notice} onDismiss={() => setNotice('')} />;
-  return <SafeAreaView style={styles.safe}><StatusBar barStyle={appearance.highContrast ? 'dark-content' : 'light-content'} /><AmbientBackground /><View style={styles.shell}>
+  return <SafeAreaView style={styles.safe}><StatusBar barStyle={appearance.highContrast || appearance.theme === 'day' ? 'dark-content' : 'light-content'} /><AmbientBackground /><View style={styles.shell}>
     <AppHeader page={page} navigate={navigate} dueCount={due.length} wide={wide && appearance.textScale < 1.5} onPreferences={() => setPreferencesOpen(true)} />
     {!modal && !current && noticeMessage}
     <OrganicTransition key={tab} {...transitionOrigin(tab, !wide || appearance.textScale >= 1.5)} hidden={Platform.OS === 'web' && !!current}>

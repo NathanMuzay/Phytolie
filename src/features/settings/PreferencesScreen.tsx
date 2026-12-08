@@ -7,6 +7,7 @@ import { ActionButton } from '../../shared/ui/ActionButton';
 import { TEXT_SCALES } from '../../shared/accessibility/accessibility';
 import { useAccessibility } from '../../shared/accessibility/AccessibilityProvider';
 import { botanicalPhoto, fonts, palette, space, useReadableStyles, useThemePalette } from '../../shared/ui/theme';
+import { themes, type ThemeName } from '../../shared/ui/appearance';
 import { AccountSecurity } from '../accounts/AccountSecurity';
 import type { AccountSession } from '../accounts/accountApi';
 
@@ -20,6 +21,42 @@ function CategoryChevron({ expanded, reduceMotion, color }: { expanded: boolean;
     return () => rotation.stop();
   }, [expanded, progress, reduceMotion]);
   return <Animated.View aria-hidden style={{ transform: [{ rotate: progress.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '90deg'] }) }] }}><Text style={{ color, fontSize: 22 }}>›</Text></Animated.View>;
+}
+
+const themeChoices: { name: ThemeName; title: string; hint: string }[] = [
+  { name: 'day', title: 'Jour', hint: 'Clair, pour lire en plein jour' },
+  { name: 'night', title: 'Nuit', hint: 'Le jardin de nuit habituel' },
+  { name: 'black', title: 'Nuit noire', hint: 'Noir profond, repose les yeux' },
+];
+// A miniature of the app in the theme's own colours, so each choice shows what it does.
+function ThemeCard({ name, title, hint, selected, disabled, onPress }: { name: ThemeName; title: string; hint: string; selected: boolean; disabled: boolean; onPress: () => void }) {
+  const styles = useReadableStyles(baseStyles);
+  const colors = useThemePalette();
+  const t = themes[name];
+  return <Pressable accessibilityRole="radio" accessibilityLabel={title} accessibilityHint={hint} aria-checked={selected} accessibilityState={{ checked: selected, disabled }} disabled={disabled} onPress={onPress}
+    style={({ pressed }) => [styles.themeCard, { borderColor: selected ? colors.olive : colors.line }, selected && { borderWidth: 2, padding: 7 }, pressed && styles.pressed]}>
+    <View aria-hidden style={[styles.mini, { backgroundColor: t.paper, borderColor: t.line }]}>
+      <View style={[styles.miniSun, { backgroundColor: name === 'day' ? t.terracotta : t.forest, opacity: name === 'black' ? .55 : .9 }]} />
+      <View style={[styles.miniCard, { backgroundColor: t.surface, borderColor: t.line }]}>
+        <View style={[styles.miniLine, { backgroundColor: t.ink, width: '70%' }]} />
+        <View style={[styles.miniLine, { backgroundColor: t.muted, width: '48%' }]} />
+        <View style={[styles.miniPill, { backgroundColor: t.forest }]} />
+      </View>
+    </View>
+    <View style={styles.themeCopy}>
+      <Text style={styles.themeTitle}>{title}</Text>
+      {selected && <View aria-hidden style={[styles.check, { backgroundColor: colors.olive }]}><Text style={[styles.checkMark, { color: colors.paper }]}>✓</Text></View>}
+    </View>
+    <Text style={styles.themeHint}>{hint}</Text>
+  </Pressable>;
+}
+function SettingRow({ label, hint, value, disabled, onChange, last }: { label: string; hint?: string; value: boolean; disabled: boolean; onChange: (value: boolean) => void; last?: boolean }) {
+  const styles = useReadableStyles(baseStyles);
+  const colors = useThemePalette();
+  return <View style={[styles.row, !last && styles.rowDivider]}>
+    <View style={styles.rowCopy}><Text style={styles.rowLabel}>{label}</Text>{!!hint && <Text style={styles.themeHint}>{hint}</Text>}</View>
+    <Switch accessibilityLabel={label} disabled={disabled} value={value} onValueChange={onChange} trackColor={{ false: colors.line, true: colors.olive }} />
+  </View>;
 }
 
 const categories = [
@@ -61,9 +98,11 @@ function PreferencesScreen({ account, onClose }: { account?: AccountPreferences;
       {account.session && account.onRevoked && <AccountSecurity session={account.session} disabled={account.disabled} onRevoked={account.onRevoked} />}
     </View>}
     {category === 'Apparence' && <View style={styles.card}>
-      <Text accessibilityRole="header" style={styles.heading}>Apparence</Text>
-      <View style={styles.setting}><Text style={[styles.body, { flex: 1 }]}>Nuit profonde (surfaces plus sombres)</Text><Switch accessibilityLabel="Nuit profonde" value={settings.darkMode} disabled={!ready} onValueChange={darkMode => update({ darkMode })} trackColor={{ false: colors.line, true: colors.olive }} /></View>
-      {settings.highContrast && <Text style={styles.hint}>Le contraste renforcé utilise sa propre palette.</Text>}
+      <Text accessibilityRole="header" style={styles.heading}>Thème</Text>
+      <View accessibilityRole="radiogroup" aria-label="Thème" style={styles.themeGrid}>
+        {themeChoices.map(choice => <ThemeCard key={choice.name} {...choice} selected={settings.theme === choice.name} disabled={!ready} onPress={() => update({ theme: choice.name })} />)}
+      </View>
+      {settings.highContrast && <Text style={styles.hint}>Le contraste renforcé est activé : il remplace le thème tant qu’il reste allumé.</Text>}
     </View>}
     {category === 'Lecture' && <>
     <View style={styles.card}>
@@ -88,17 +127,16 @@ function PreferencesScreen({ account, onClose }: { account?: AccountPreferences;
     </View>
     <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.heading}>Lecture et confort</Text>
-      {([
-        ['highContrast', 'Contraste renforcé'],
-        ['simpleFont', 'Police simple, sans empattement'],
-        ['spaciousText', 'Interlignes plus espacés'],
-      ] as const).map(([key, label]) => <View key={key} style={styles.setting}><Text style={[styles.body, { flex: 1 }]}>{label}</Text><Switch accessibilityLabel={label} disabled={!ready} value={settings[key]} onValueChange={value => update({ [key]: value })} trackColor={{ false: colors.line, true: colors.olive }} /></View>)}
+      <View>{([
+        ['highContrast', 'Contraste renforcé', 'Noir sur blanc, bords marqués'],
+        ['simpleFont', 'Police simple', 'Sans empattement, plus lisible'],
+        ['spaciousText', 'Interlignes espacés', 'Plus d’air entre les lignes'],
+      ] as const).map(([key, label, hint], index) => <SettingRow key={key} label={label} hint={hint} last={index === 2} disabled={!ready} value={settings[key]} onChange={value => update({ [key]: value })} />)}</View>
     </View>
     <View style={styles.card}><Text accessibilityRole="header" style={styles.heading}>Aperçu</Text><Text style={styles.body}>Votre plante aime une lumière douce. Vérifiez le terreau avant de l’arroser.</Text></View></>}
     {category === 'Animations' && <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.heading}>Animations</Text>
-      <View style={styles.setting}><Text style={[styles.body, { flex: 1 }]}>Réduire les animations</Text><Switch accessibilityLabel="Réduire les animations" disabled={!ready} value={settings.reduceMotion} onValueChange={reduceMotion => { update({ reduceMotion }); setPreview(value => value + 1); }} trackColor={{ false: colors.line, true: colors.olive }} /></View>
-      <Text style={styles.hint}>{settings.reduceMotion ? 'Les transitions sont désactivées.' : 'Les fiches et les panneaux s’ouvrent avec une transition.'}</Text>
+      <SettingRow label="Réduire les animations" hint={settings.reduceMotion ? 'Les transitions sont désactivées.' : 'Les fiches et les panneaux s’ouvrent avec une transition.'} last disabled={!ready} value={settings.reduceMotion} onChange={reduceMotion => { update({ reduceMotion }); setPreview(value => value + 1); }} />
       <View style={styles.previewZone}><PanelEntrance key={preview} direction="left" fill={false}><View style={styles.preview}><Text style={styles.body}>Aperçu de la transition</Text></View></PanelEntrance></View>
       <ActionButton title="Rejouer l’animation" secondary disabled={!ready || settings.reduceMotion} onPress={() => setPreview(value => value + 1)} />
     </View>}
@@ -160,9 +198,25 @@ const baseStyles = StyleSheet.create({
   previewZone: { overflow: 'hidden' },
   preview: { backgroundColor: palette.sage, padding: 16, borderRadius: 12 },
   title: { fontFamily: fonts.editorial, fontSize: 24, color: palette.ink },
-  heading: { fontSize: 23, fontWeight: '600', color: palette.ink },
+  heading: { fontSize: 19, fontWeight: '600', color: palette.ink },
   body: { fontSize: 16, lineHeight: 24, color: palette.ink }, hint: { fontSize: 14, lineHeight: 22, color: palette.muted },
-  card: { backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.line, borderRadius: 16, padding: 22, gap: 20 },
+  card: { backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.line, borderRadius: 18, padding: 20, gap: 16 },
+  themeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  themeCard: { flexGrow: 1, flexBasis: 110, minWidth: 104, borderWidth: 1, borderRadius: 16, padding: 8, gap: 6, backgroundColor: palette.paper },
+  mini: { height: 78, borderRadius: 10, borderWidth: 1, padding: 8, justifyContent: 'flex-end', overflow: 'hidden' },
+  miniSun: { position: 'absolute', top: 8, right: 10, width: 14, height: 14, borderRadius: 7 },
+  miniCard: { borderRadius: 7, borderWidth: 1, padding: 6, gap: 4 },
+  miniLine: { height: 4, borderRadius: 2 },
+  miniPill: { width: 26, height: 8, borderRadius: 4, marginTop: 2 },
+  themeCopy: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.xs, paddingHorizontal: 4 },
+  themeTitle: { color: palette.ink, fontSize: 15, fontWeight: '600' },
+  themeHint: { color: palette.muted, fontSize: 12, lineHeight: 17, paddingHorizontal: 4 },
+  check: { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  checkMark: { fontSize: 12, fontWeight: '700' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 56, paddingVertical: space.sm },
+  rowDivider: { borderBottomWidth: 1, borderColor: palette.sage },
+  rowCopy: { flex: 1, minWidth: 0, gap: 2 },
+  rowLabel: { color: palette.ink, fontSize: 16, fontWeight: '500' },
   slider: { width: '100%', height: 48 },
   sliderLabels: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: space.xs },
   currentScale: { color: palette.ink, fontSize: 16, fontWeight: '600' },

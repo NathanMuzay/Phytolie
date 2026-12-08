@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
-import { palette, darkPalette } from '../ui/appearance';
+import { palette, themes } from '../ui/appearance';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ACCESSIBILITY_KEY, defaultAccessibility, parseAccessibility, type AccessibilitySettings } from './accessibility';
 
@@ -39,9 +39,10 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     const sheet = document.createElement('style');
-    const highlight = settings.highContrast ? '#000000' : settings.darkMode ? darkPalette.olive : palette.olive;
+    const highlight = settings.highContrast ? '#000000' : (themes[settings.theme] ?? palette).olive;
+    const light = settings.highContrast || settings.theme === 'day';
     sheet.textContent = `
-      :root { color-scheme: ${settings.highContrast ? 'light' : 'dark'}; }
+      :root { color-scheme: ${light ? 'light' : 'dark'}; }
       /* Controls without their own radius get soft corners, so hover and focus rings are rounded too. */
       :where(button, a, [role="button"], [role="link"], [role="tab"], [role="checkbox"]) { border-radius: 10px; }
       @media (hover: hover) and (pointer: fine) {
@@ -60,6 +61,6 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
       ${settings.reduceMotion ? '*, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }' : ''}`;
     document.head.appendChild(sheet);
     return () => sheet.remove();
-  }, [settings.highContrast, settings.reduceMotion, settings.darkMode]);
+  }, [settings.highContrast, settings.reduceMotion, settings.theme]);
   return <Context.Provider value={{ settings, ready, error, update, reset: () => update(defaultAccessibility) }}>{children}</Context.Provider>;
 }

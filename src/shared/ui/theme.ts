@@ -3,12 +3,17 @@ import { Platform, useWindowDimensions, type TextStyle, type ViewStyle, type Ima
 import { useAccessibility } from '../accessibility/AccessibilityProvider';
 import { readableTextMetrics } from '../accessibility/accessibility';
 
-import { palette, contrastPalette, darkPalette } from './appearance';
+import { palette, contrastPalette, themes } from './appearance';
 export { palette, night } from './appearance';
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 };
 export function useThemePalette() {
   const { settings } = useAccessibility();
-  return settings.highContrast ? contrastPalette : settings.darkMode ? darkPalette : palette;
+  return settings.highContrast ? contrastPalette : themes[settings.theme] ?? palette;
+}
+/** True when the page is light: the day theme or high contrast. */
+export function useLightTheme() {
+  const { settings } = useAccessibility();
+  return settings.highContrast || settings.theme === 'day';
 }
 export const fonts = {
   // A fine, tightly tracked system grotesque: no web font download, nothing sent to a font CDN.

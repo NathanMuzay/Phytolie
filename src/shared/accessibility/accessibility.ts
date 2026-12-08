@@ -1,15 +1,16 @@
+import type { ThemeName } from '../ui/appearance';
 export type AccessibilitySettings = {
   textScale: number;
   highContrast: boolean;
   simpleFont: boolean;
   spaciousText: boolean;
   reduceMotion: boolean;
-  darkMode: boolean;
+  theme: ThemeName;
 };
 export const ACCESSIBILITY_KEY = 'phytolie.accessibility.v1';
 export const TEXT_SCALES = [1, 1.15, 1.3, 1.5, 1.75, 2];
 export const defaultAccessibility: AccessibilitySettings = {
-  textScale: 1, highContrast: false, simpleFont: false, spaciousText: false, reduceMotion: false, darkMode: false,
+  textScale: 1, highContrast: false, simpleFont: false, spaciousText: false, reduceMotion: false, theme: 'night',
 };
 export function parseAccessibility(raw: string | null, defaults = defaultAccessibility): AccessibilitySettings {
   if (!raw) return { ...defaults };
@@ -22,7 +23,8 @@ export function parseAccessibility(raw: string | null, defaults = defaultAccessi
       simpleFont: typeof value.simpleFont === 'boolean' ? value.simpleFont : defaults.simpleFont,
       spaciousText: typeof value.spaciousText === 'boolean' ? value.spaciousText : defaults.spaciousText,
       reduceMotion: typeof value.reduceMotion === 'boolean' ? value.reduceMotion : defaults.reduceMotion,
-      darkMode: typeof value.darkMode === 'boolean' ? value.darkMode : defaults.darkMode,
+      // Older versions stored a darkMode switch: on meant the darkest theme.
+      theme: value.theme === 'day' || value.theme === 'night' || value.theme === 'black' ? value.theme : value.darkMode === true ? 'black' : defaults.theme,
     };
   } catch { return { ...defaults }; }
 }
