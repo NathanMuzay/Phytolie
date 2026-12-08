@@ -3,6 +3,7 @@ import { AppState, Platform, Pressable, StyleSheet, Switch, Text, TextInput, Vie
 import { LightSensor } from 'expo-sensors';
 import { lightAdvice, medianLux, validLux, type LightReading } from './light';
 import { palette, useReadableStyles } from '../../shared/ui/theme';
+import { Details, DetailText } from '../../shared/ui/Details';
 
 export function LightSummary({ reading }: { reading: LightReading }) {
   const styles = useReadableStyles(baseStyles);
@@ -75,12 +76,12 @@ export function LightMeasure({ reading, room, active, disabled, onChange }: {
   }
   return <View style={styles.container}>
     {reading && <LightSummary reading={reading} />}
-    <Pressable accessibilityRole="button" accessibilityState={{ expanded, disabled }} disabled={disabled} onPress={() => { setExpanded(!expanded); setRunning(false); setResult(undefined); setStatus(''); }} style={styles.button}><Text style={styles.buttonText}>{expanded ? 'Fermer la mesure' : 'Affiner avec une mesure (facultatif)'}</Text></Pressable>
-    {!expanded && !reading && <Text style={styles.hint}>Votre choix suffit pour commencer. Vous pourrez mesurer plus tard, sans rappel automatique.</Text>}
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded, disabled }} disabled={disabled} onPress={() => { setExpanded(!expanded); setRunning(false); setResult(undefined); setStatus(''); }} style={styles.button}><Text style={styles.buttonText}>{expanded ? 'Fermer la mesure' : 'Mesurer la lumière (facultatif)'}</Text></Pressable>
+    
     {expanded && <View style={styles.panel}>
       <Text style={styles.heading}>La lumière à l’emplacement de la plante</Text>
-      <Text style={styles.text}>Placez le téléphone à hauteur des feuilles, le capteur près du haut de l’écran dégagé et tourné vers la lumière. Gardez-le immobile quelques secondes. La précision dépend du téléphone.</Text>
-      {Platform.OS === 'android' ? action(running ? 'Mesure en cours…' : 'Mesurer avec mon téléphone', () => { setResult(undefined); setStatus('Recherche du capteur…'); setRunning(true); }, running || disabled) : <Text style={styles.hint}>La mesure au téléphone est disponible sur Android compatible. Ici, saisissez la valeur d’un luxmètre.</Text>}
+      <Details label="Comment mesurer" openLabel="Masquer"><DetailText>Placez le téléphone à hauteur des feuilles, le haut de l’écran tourné vers la lumière, immobile quelques secondes. La précision dépend du téléphone.</DetailText></Details>
+      {Platform.OS === 'android' ? action(running ? 'Mesure en cours…' : 'Mesurer avec mon téléphone', () => { setResult(undefined); setStatus('Recherche du capteur…'); setRunning(true); }, running || disabled) : <Text style={styles.hint}>Saisissez la valeur d’un luxmètre.</Text>}
       {!!status && <Text accessibilityLiveRegion="polite" style={styles.text}>{status}</Text>}
       {result && <Text style={styles.heading}>Résultat : {result.lux.toLocaleString('fr-FR')} lux</Text>}
       <View style={styles.row}><Text style={styles.text}>Éclairage artificiel allumé</Text><Switch accessibilityLabel="Éclairage artificiel allumé pendant la mesure" disabled={running || disabled} value={artificialLight} onValueChange={setArtificialLight} /></View>
@@ -91,7 +92,7 @@ export function LightMeasure({ reading, room, active, disabled, onChange }: {
       {action('Utiliser la valeur saisie', () => apply('manual'), running || disabled)}
       {reading && action('Retirer le relevé', () => { onChange(undefined); setExpanded(false); }, running || disabled)}
       {action('Plus tard', () => { setRunning(false); setExpanded(false); setResult(undefined); }, disabled)}
-      <Text style={styles.hint}>Le relevé sera sauvegardé lorsque vous enregistrerez la fiche de la plante.</Text>
+      
     </View>}
   </View>;
 }

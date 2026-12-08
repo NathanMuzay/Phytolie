@@ -38,6 +38,7 @@ function MorphPortrait({ id, children, onDone }: { id: string; children: ReactNo
   ] } : { opacity: 0 } : undefined}>{children}</Animated.View>;
 }
 import { wateringTolerance } from './tolerance';
+import { Details, DetailText } from '../../shared/ui/Details';
 
 const dateLabel = (date: Date) => date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', ...(date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
 const fullDate = (value: string) => new Date(value).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -99,7 +100,7 @@ export function PlantDetailScreen({ plant, home, caretaker, disabled, pendingCar
       <Pressable accessibilityRole="button" onPress={onBack} style={styles.back}><Text style={styles.backText}>← Mes plantes</Text></Pressable>
       <ActionButton title="Modifier la fiche" secondary disabled={disabled} onPress={onEdit} />
     </View>
-    {plant.archivedAt && <View style={styles.note}><Text style={styles.body}>Plante archivée le {fullDate(plant.archivedAt)}. Historique conservé ; soins, rappels et accès des invités suspendus.</Text><ActionButton title="Restaurer cette plante" disabled={disabled} onPress={onArchive} /></View>}
+    {plant.archivedAt && <View style={styles.note}><Text style={styles.body}>Archivée le {fullDate(plant.archivedAt)} · rappels suspendus.</Text><ActionButton title="Restaurer cette plante" disabled={disabled} onPress={onArchive} /></View>}
     {!twoColumns && identity}
     <View style={[styles.hero, twoColumns && styles.heroWide, morphing && { overflow: 'visible' }]}>
       <View style={[styles.photoPanel, twoColumns && styles.photoWide]}><MorphPortrait id={plant.id} onDone={() => setMorphing(false)}><View><PlantVisual plant={plant} reveal credit style={{ height: twoColumns ? 330 : 200, aspectRatio: undefined }} /><DewRipple trigger={plant.lastWatered} /></View></MorphPortrait><Text style={styles.photoLabel}>{photoLabel}</Text></View>
@@ -127,20 +128,19 @@ export function PlantDetailScreen({ plant, home, caretaker, disabled, pendingCar
       <View style={[styles.essentials, twoColumns && styles.essentialsWide]}>
         <Text accessibilityRole="header" style={styles.sectionTitle}>Ses repères</Text>
         <Fact label="Substrat actuel" value={currentSubstrate(plant).name} />
-        <Text style={styles.small}>{currentSubstrate(plant).composition}</Text>
+        
         <Fact label="Terreau conseillé" value={plant.soil || 'À renseigner'} />
         <Fact label="Rythme de vérification" value={`Tous les ${plan.interval} jours`} />
         <Fact label="Rempotage à vérifier" value={fullDate(plant.repotDate)} />
-        <Text style={styles.small}>Ces repères sont indicatifs. L’état du terreau guide toujours l’arrosage.</Text>
+        <Details><DetailText>{currentSubstrate(plant).composition}</DetailText><DetailText>Ces repères sont indicatifs : l’état du terreau guide toujours l’arrosage.</DetailText></Details>
       </View>
       <View style={styles.sections}>
         <DetailSection title="Comprendre l’arrosage" summary="Calcul, observations et marge de retard">
           {!!plant.irrigation?.checkedAt && <Text style={styles.body}>Dernière observation : terreau {plant.irrigation.moisture === 'moist' ? 'humide' : 'sec'}, le {fullDate(plant.irrigation.checkedAt)}.</Text>}
           <ActionButton pending={pendingCare === 'dry'} title={pendingCare === 'dry' ? 'Enregistrement…' : 'Signaler un terreau sec'} secondary disabled={disabled || !!plant.archivedAt} onPress={() => onObserve('dry')} />
-          <Text style={styles.detailHeading}>Comment le conseil est calculé</Text>
-          {plan.reasons.map(reason => <Text key={reason} style={styles.body}>{reason}</Text>)}
+          <Details label="Comment c’est calculé" openLabel="Masquer le calcul">{plan.reasons.map(reason => <DetailText key={reason}>{reason}</DetailText>)}</Details>
           {!!plant.wateringAdvice && <><Text style={styles.detailHeading}>Conseil de plant.id</Text><Text style={styles.body}>{plant.wateringAdvice}</Text></>}
-          <View style={styles.note}><Text style={styles.detailHeading}>Marge de retard indicative</Text><Text style={styles.body}>{tolerance.message}</Text>{tolerance.deadline && <Text style={styles.small}>Limite indicative : {tolerance.deadline.toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}{tolerance.hours != null ? ` · marge de ${tolerance.hours} h` : ''}.</Text>}<Text style={styles.small}>Ne compensez pas un retard par une dose plus forte.</Text></View>
+          <View style={styles.note}><Text style={styles.detailHeading}>Marge de retard indicative</Text><Text style={styles.body}>{tolerance.message}</Text>{tolerance.deadline && <Text style={styles.small}>Limite : {tolerance.deadline.toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}{tolerance.hours != null ? ` · marge de ${tolerance.hours} h` : ''}.</Text>}</View>
         </DetailSection>
         <DetailSection title="Emplacement et lumière" summary={`${plant.room} · ${lightSummary}`}>
           {home && plant.position ? <ExposureDetails home={home} position={plant.position} species={plant.species} /> : <Text style={styles.body}>Placez votre plante sur le plan pour retrouver ici l’estimation de sa lumière.</Text>}
@@ -150,10 +150,9 @@ export function PlantDetailScreen({ plant, home, caretaker, disabled, pendingCar
         <DetailSection title="À propos de cette plante" summary={plant.family || plant.species}>
           <Fact label="Espèce" value={plant.species} />
           {!!plant.family && <Fact label="Famille" value={plant.family} />}
-          {!!plant.description && <><Text style={styles.body}>{plant.description}</Text><Text style={styles.small}>Description fournie par plant.id.</Text></>}
-          {plant.identificationSource === 'plant.id' && plant.identificationConfidence != null && <Text style={styles.small}>Identification plant.id · confiance {Math.round(plant.identificationConfidence * 100)} %</Text>}
+          {(!!plant.description || plant.identificationConfidence != null) && <Details label="Description" openLabel="Masquer">{!!plant.description && <DetailText>{plant.description}</DetailText>}{plant.identificationSource === 'plant.id' && plant.identificationConfidence != null && <DetailText>Identifiée par plant.id · confiance {Math.round(plant.identificationConfidence * 100)} %</DetailText>}</Details>}
           {plant.width != null && <Fact label="Largeur de la plante" value={`${plant.width} cm`} />}
-          {plant.measurement && <Text style={styles.small}>Dimensions estimées sur photo le {fullDate(plant.measurement.measuredAt)}, avec un repère de {plant.measurement.referenceCm} cm.</Text>}
+          {plant.measurement && <Text style={styles.small}>Mesurée sur photo le {fullDate(plant.measurement.measuredAt)}</Text>}
         </DetailSection>
         <CareJournal plant={plant} disabled={disabled} onSave={onSavePlant} />
         {!!(caretaker || plant.caretaker) && <DetailSection title="Personne de confiance" summary={caretaker?.name || plant.caretaker}>
@@ -163,7 +162,7 @@ export function PlantDetailScreen({ plant, home, caretaker, disabled, pendingCar
       </View>
     </View>
     <View style={styles.footer}>
-      {!plant.archivedAt && <><Text style={styles.small}>Archiver conserve la fiche, la photo et les soins, en suspendant les rappels.</Text><ActionButton title="Archiver cette plante" secondary disabled={disabled} onPress={onArchive} /></>}
+      {!plant.archivedAt && <><ActionButton title="Archiver cette plante" secondary disabled={disabled} onPress={onArchive} /></>}
       <View style={styles.deletePanel}>
         {confirmDelete ? <>
           <Text accessibilityRole="header" style={styles.detailHeading}>Supprimer {plantDisplayName(plant)} ?</Text>

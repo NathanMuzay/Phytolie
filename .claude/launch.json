@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "phytolie-web",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["--env-file-if-exists=.env", "scripts/dev.mjs"],
+      "env": { "FOLIA_DB_PATH": "C:/Users/33634/AppData/Local/Temp/claude/s/127827130502/scratchpad/preview.sqlite" },
+      "port": 8081
+    }
+  ]
+}

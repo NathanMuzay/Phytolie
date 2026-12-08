@@ -19,6 +19,9 @@ import { ActionButton as Button } from '../shared/ui/ActionButton';
 import { WaterSplashProvider, useWaterSplash } from '../shared/ui/WaterSplash';
 import { AmbientBackground, OrganicTransition, Reveal, SplitHeading } from '../shared/ui/motion';
 import { RefineFrame, SproutCloche } from '../shared/ui/flourishes';
+import { Details, DetailText } from '../shared/ui/Details';
+import { webJpeg } from '../shared/images';
+import { ScanScreen } from '../features/scan/ScanScreen';
 import { type Page } from './navigation';
 import { PlantVisual } from '../features/plants/PlantVisual';
 import { TasksScreen } from '../features/plants/TasksScreen';
@@ -51,23 +54,9 @@ configureApiHost(Constants.expoConfig?.hostUri, Platform.OS === 'web' ? window.l
 
 const empty: Garden = { plants: [], reminders: false };
 const dateLabel = (date: Date) => date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
-// Web: re-encode any picked image (AVIF, BMP, large PNG…) as a JPEG of at most 1600 px,
-// so the account server accepts it and the collection stays light. Falls back to the original.
-async function webJpeg(dataUrl: string): Promise<string> {
-  if (typeof document === 'undefined') return dataUrl;
-  try {
-    const image = new Image();
-    await new Promise<void>((resolve, reject) => { image.onload = () => resolve(); image.onerror = () => reject(new Error('decode')); image.src = dataUrl; });
-    const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-    const context = canvas.getContext('2d');
-    if (!context) return dataUrl;
-    context.fillStyle = '#ffffff'; context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/jpeg', .85);
-  } catch { return dataUrl; }
-}
+const FORM_STEPS = ['La plante', 'Taille et place', 'Arrosage', 'Récapitulatif'];
+// Step of the add-plant form where each validated field is shown.
+const FIELD_STEP: Record<string, number> = { height: 1, width: 1, pot: 1, depth: 1, temperature: 1, interval: 2, waterAmount: 2, substrate: 2, lastWatered: 2 };
 const initialForm = { name: '', species: '', room: 'Salon', interval: '7', height: '30', width: '', pot: '14', temperature: '20', soil: 'Terreau universel', caretaker: '', photo: '', photoMode: 'botanical' as PhotoMode, photoFit: 'contain' as PhotoFit, botanicalImage: undefined as BotanicalImage | undefined, repotDate: '', waterAmount: '175', wateringAdvice: '', identificationConfidence: '', identificationSource: '', family: '', description: '' };
 type Form = typeof initialForm;
 type FormField = Exclude<keyof Form, 'botanicalImage'>;
@@ -194,6 +183,8 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
   const [formStep, setFormStep] = useState(0);
   const [formDirection, setFormDirection] = useState<'left' | 'right'>('left');
   const formScroll = useRef<ScrollViewInstance>(null);
+  // Species (and room) chosen on the shop scan, used to pre-fill the next add form.
+  const prefill = useRef<{ species: string; room?: string } | null>(null);
   useEffect(() => { formScroll.current?.scrollTo({ y: 0, animated: false }); }, [formStep]);
   const [notice, setFeedback] = useState<{ message: string; tone: 'info' | 'success' | 'error' }>({ message: '', tone: 'info' });
   const setNotice = (message: string, tone: typeof notice.tone = 'info') => setFeedback({ message, tone });
@@ -426,9 +417,12 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
       setError('Renseignez l’espèce de votre plante pour continuer.', 'species');
       return;
     }
-    if (step > formStep && formStep === 1) {
+    if (step > formStep && formStep >= 1) {
       const needs = validateNeeds();
-      if (needs.field) { setError(needs.message, needs.field); return; }
+      if (needs.field && FIELD_STEP[needs.field] <= formStep) {
+        if (FIELD_STEP[needs.field] < formStep) { setFormDirection('right'); setFormStep(FIELD_STEP[needs.field]); }
+        setError(needs.message, needs.field); return;
+      }
     }
     setError(''); setFormDirection(step < formStep ? 'right' : 'left'); setFormStep(step);
   }
@@ -438,7 +432,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
     if (position && !validPosition(position, garden.home)) { setError('L’emplacement choisi n’est plus valide. Replacez la plante sur le plan.'); return; }
     if (!hasPlantSpecies(form.species)) { setFormStep(0); setError('Renseignez l’espèce de votre plante.', 'species'); return; }
     const needs = validateNeeds();
-    if (needs.field) { setFormStep(1); setError(needs.message, needs.field); return; }
+    if (needs.field) { setFormStep(FIELD_STEP[needs.field]); setError(needs.message, needs.field); return; }
     const { interval, height, pot, temperature, waterAmount, initialWatered } = needs;
     const repot = form.repotDate ? new Date(`${form.repotDate}T12:00:00`) : new Date(new Date().setFullYear(new Date().getFullYear() + 1));
     if (form.repotDate && (!/^\d{4}-\d{2}-\d{2}$/.test(form.repotDate) || !Number.isFinite(+repot) || repot.toISOString().slice(0, 10) !== form.repotDate)) { setError('Indiquez une date valide au format AAAA-MM-JJ.', 'repotDate'); return; }
@@ -452,7 +446,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
   const due = sortedPlants.filter(p => daysUntil(dueDate(p)) <= 0);
   const current = withWeather(garden.plants).find(p => p.id === selected);
   const disabled = busy || scanning || measuring || refreshing || !ready || loadFailed;
-  function openAdd(enter = true) { setSubstrateDetails(undefined); setFormStep(0); setLightReading(undefined); setPosition(undefined); setMeasurement(undefined); setIrrigation({ ...defaultIrrigation }); setLastWateredInput(''); setSuggestions([]); setEditingId(null); setForm(initialForm); setError(''); setScanStatus(''); if (enter) navigate('new'); }
+  function openAdd(enter = true) { setSubstrateDetails(undefined); setFormStep(0); setLightReading(undefined); setPosition(undefined); setMeasurement(undefined); setIrrigation({ ...defaultIrrigation }); setLastWateredInput(''); setSuggestions([]); setEditingId(null); setForm(prefill.current ? (({ species, room }) => { const profile = careDefaults(species); return { ...initialForm, species, room: room ?? initialForm.room, interval: String(profile.interval), soil: profile.soil, waterAmount: String(estimateWaterAmount(Number(initialForm.pot), species)) }; })(prefill.current) : initialForm); prefill.current = null; setError(''); setScanStatus(''); if (enter) navigate('new'); }
   function openEdit(plant: Plant, enter = true) {
     setFormStep(0);
     plant = garden.plants.find(p => p.id === plant.id) || plant;
@@ -516,7 +510,8 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
       refreshControl={Platform.OS !== 'web' && tab === 'garden' ? <RefreshControl refreshing={refreshing} enabled={!busy && !scanning && !measuring} onRefresh={() => void loadGarden(true)} tintColor={palette.forest} colors={[palette.forest]} /> : undefined}>
       {missingPlant && <Text accessibilityRole="alert" style={styles.body}>Cette plante n’existe plus dans votre collection.</Text>}
       {!ready ? <Text style={styles.body}>Ouverture de votre jardin…</Text> : loadFailed && tab === 'garden' ? <View style={styles.task}><Text style={styles.sectionTitle}>Collection indisponible</Text><Text style={styles.body}>Vérifiez votre connexion au serveur, puis réessayez.</Text><Button title="Réessayer" onPress={() => void loadGarden()} /></View> : <>
-      {tab === 'garden' && <CollectionScreen plants={withWeather(garden.plants)} disabled={disabled} onAdd={openAdd} onOpen={plant => { setSelected(plant.id); }} onTasks={() => navigate('tasks')} />}
+      {tab === 'garden' && <CollectionScreen plants={withWeather(garden.plants)} disabled={disabled} onAdd={openAdd} onOpen={plant => { setSelected(plant.id); }} onTasks={() => navigate('tasks')} onScan={() => navigate('scan')} />}
+      {tab === 'scan' && <ScanScreen token={account.token} home={garden.home ? { ...garden.home, latitude: garden.home.latitude ?? garden.city?.latitude } : undefined} plants={garden.plants} onPlan={() => navigate('home')} onAdd={(species, room) => { prefill.current = { species, room }; navigate('new'); }} />}
       {tab === 'tasks' && <TasksScreen plants={sortedPlants} disabled={disabled} pendingCare={carePending} onWatered={plant => void recordCare(plant, 'water')} onObserve={(plant, moisture) => void recordCare(plant, moisture)} onOpenPlant={plant => { setSelected(plant.id); }} onAddPlant={() => openAdd()} />}
       {tab === 'home' && <HomeScreen session={account} home={garden.home} plants={garden.plants.filter(p => !p.archivedAt)} latitude={garden.city?.latitude} disabled={disabled} onSave={(home, positions, plants) => save(gardenWithHome({ ...garden, plants: [...plants, ...garden.plants.filter(p => p.archivedAt)] }, home, positions))} />}
       {tab === 'caretaker' && <CaretakerScreen session={account} plants={garden.plants.filter(p => !p.archivedAt)} onOpenInvitation={onOpenInvitation} contact={garden.caretaker} disabled={disabled} onSave={caretaker => save({ ...garden, caretaker })} />}
@@ -552,12 +547,12 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
       account={{ email: account.user.email, session: account, disabled: busy || scanning || measuring, onDisconnect: () => void switchAccount(), onRevoked: () => { void (async () => { try { await scheduleQueue.current; await syncReminders([], false); } finally { onDisconnected(); } })().catch(() => {}); } }} />
     {sprout && <SproutCloche name={sprout} onDone={() => setSprout(null)} />}
     <PagePanel dialog visible={modal} animationType="none" onRequestClose={() => { if (!scanning && !busy && !measuring) setModal(false); }}><SafeAreaView style={styles.safe}><KeyboardAvoidingView style={[styles.shell, { maxWidth: 720 }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView ref={formScroll} contentContainerStyle={[styles.content, !wide && styles.mobileContent]} keyboardShouldPersistTaps="handled">
-      <View style={styles.section}><Button title="← Mes plantes" secondary disabled={scanning || busy || measuring} onPress={() => setModal(false)} /><Text style={styles.footnote}>Étape {formStep + 1} sur 3</Text></View>
-      <View style={styles.formSteps}>{['La plante', 'Ses besoins', 'Récapitulatif'].map((label, index) => <Reveal key={index === formStep ? `${label}-active` : label} scale={index === formStep ? .9 : 1} distance={0} blur={false} style={[styles.formStep, index === formStep && styles.formStepActive]}><Text style={[styles.formStepText, index === formStep && styles.formStepActiveText]}>{index < formStep ? '✓' : index + 1} · {label}</Text></Reveal>)}</View>
+      <View style={styles.section}><Button title="← Mes plantes" secondary disabled={scanning || busy || measuring} onPress={() => setModal(false)} /><Text style={styles.footnote}>Étape {formStep + 1} sur {FORM_STEPS.length}</Text></View>
+      <View style={styles.formSteps}>{FORM_STEPS.map((label, index) => <Reveal key={index === formStep ? `${label}-active` : label} scale={index === formStep ? .9 : 1} distance={0} blur={false} style={[styles.formStep, index === formStep && styles.formStepActive]}><Text style={[styles.formStepText, index === formStep && styles.formStepActiveText]}>{index < formStep ? '✓' : index + 1} · {label}</Text></Reveal>)}</View>
       <SplitHeading text={editingId ? 'Modifier la plante' : 'Ajouter une plante'} style={styles.title} />
       <PanelEntrance key={formStep} direction={formDirection} variant="content" fill={false}>
       <View style={styles.formStage}>
-      <Text accessibilityLiveRegion="polite" style={styles.body}>{['Recherchez l’espèce par son nom ou identifiez-la à partir d’une photo.', 'Adaptez les repères à votre pot et à son environnement. Vous pourrez les modifier à tout moment.', 'Vérifiez votre fiche avant de l’enregistrer dans votre collection.'][formStep]}</Text>
+      <Text accessibilityLiveRegion="polite" style={styles.body}>{['Recherchez l’espèce par son nom ou identifiez-la à partir d’une photo.', 'Sa taille, celle de son pot et sa place dans la maison.', 'Son pot, son substrat et son rythme d’arrosage.', 'Vérifiez votre fiche avant de l’enregistrer dans votre collection.'][formStep]}</Text>
       {formStep === 0 && <>
       <View style={styles.row}><Button secondary pending={scanning} title={scanning ? 'Analyse de la photo…' : 'Prendre une photo'} onPress={() => void choosePhoto(true)} disabled={scanning || measuring || busy} /><Button title="Choisir dans la galerie" secondary onPress={() => void choosePhoto(false)} disabled={scanning || measuring || busy} /></View>
       <Text style={styles.footnote}>Facultatif : continuez ci-dessous pour saisir votre plante sans photo.</Text>
@@ -571,51 +566,66 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
           <Button title="Ma photo" selected={form.photoMode === 'personal'} disabled={!form.photo || busy || scanning || measuring} onPress={() => setForm(f => ({ ...f, photoMode: 'personal' }))} />
         </View>
         <RefineFrame active={scanning}><PlantVisual plant={form} style={{ height: 180, aspectRatio: undefined }} /></RefineFrame>
-        <Text style={styles.footnote}>{form.photoMode === 'botanical' ? `${botanicalLabel(form)}. Votre photo personnelle reste conservée.` : 'Votre photo, avec le cadrage choisi pour le carnet et la fiche.'}</Text>
+        {form.photoMode === 'botanical' && <Details label="À propos de l’image"><DetailText>{botanicalLabel(form)}. Votre photo personnelle reste conservée.</DetailText></Details>}
         {form.photoMode === 'personal' && <View style={styles.row}>
           <Button title="Photo entière" selected={form.photoFit === 'contain'} onPress={() => setForm(f => ({ ...f, photoFit: 'contain' }))} />
           <Button title="Remplir le cadre" selected={form.photoFit === 'cover'} onPress={() => setForm(f => ({ ...f, photoFit: 'cover' }))} />
         </View>}
       </View>
-      {!!suggestions.length && <Reveal><View style={styles.task}><Text style={styles.sectionTitle}>Quelle plante reconnaissez-vous ?</Text><Text style={styles.body}>Choisissez l’espèce proposée par plant.id.</Text>{suggestions.map((item, index) => <Button key={`${item.scientificName}-${index}`} secondary={form.species !== item.scientificName || form.identificationSource !== 'plant.id'} title={`${item.commonName} (${item.scientificName}) · ${Math.round(item.confidence * 100)} %`} onPress={() => applyIdentification(item)} disabled={scanning || measuring || busy} />)}<Button title="Aucune : saisir l’espèce manuellement" secondary onPress={manualIdentification} disabled={scanning || measuring || busy} /></View></Reveal>}
-      {!!form.species && <View style={styles.task}><Text style={styles.sectionTitle}>Fiche d’entretien · {form.species}</Text>{!!form.family && <Text style={styles.body}>Famille : {form.family}</Text>}{!!form.description && <Text style={styles.body}>{form.description}{'\n'}Source : plant.id</Text>}<Text style={styles.body}>Terreau : {form.soil}{'\n'}Vérification tous les {preview.interval} jours{preview.amount > 0 ? ` · environ ${preview.amount} ml si le terreau est sec` : ''}.</Text><Text style={styles.footnote}>Repères indicatifs, modifiables ci-dessous. Vérifiez le terreau.</Text></View>}
+      {!!suggestions.length && <Reveal><View style={styles.task}><Text style={styles.sectionTitle}>Quelle plante reconnaissez-vous ?</Text>{suggestions.map((item, index) => <Button key={`${item.scientificName}-${index}`} secondary={form.species !== item.scientificName || form.identificationSource !== 'plant.id'} title={`${item.commonName} (${item.scientificName}) · ${Math.round(item.confidence * 100)} %`} onPress={() => applyIdentification(item)} disabled={scanning || measuring || busy} />)}<Button title="Aucune : saisir l’espèce manuellement" secondary onPress={manualIdentification} disabled={scanning || measuring || busy} /></View></Reveal>}
+      {!!form.species && <View style={styles.task}><Text style={styles.sectionTitle}>Fiche d’entretien · {form.species}</Text><Text style={styles.body}>Tous les {preview.interval} jours{preview.amount > 0 ? ` · ${preview.amount} ml` : ''} · {form.soil}</Text><Details>{!!form.family && <DetailText>Famille : {form.family}</DetailText>}{!!form.description && <DetailText>{form.description} (source : plant.id)</DetailText>}<DetailText>Repères indicatifs, modifiables à l’étape suivante. La dose s’applique quand le terreau est sec.</DetailText></Details></View>}
       {!!scanStatus && <Text accessibilityLiveRegion="polite" style={styles.scanStatus}>{scanStatus}</Text>}
       </>}
       {formStep === 1 && <>
+      <View style={styles.task}><Text style={styles.sectionTitle}>Dimensions</Text>
       {!!form.photo && <DimensionMeasure token={account.token} key={form.photo} photo={form.photo} disabled={busy || scanning} onBusy={setMeasuring} onApply={value => { setMeasurement(value); setForm(previous => ({ ...previous, height: String(value.height), width: String(value.width), pot: String(value.pot), waterAmount: String(estimateWaterAmount(value.pot, previous.species)) })); }} />}
-      {measurement && <Text style={styles.footnote}>Dimensions estimées sur photo ({measurement.method === 'vision' ? 'points détectés par IA' : 'points placés manuellement'}) le {dateLabel(new Date(measurement.measuredAt))}. Vérifiez les valeurs avant d’enregistrer.</Text>}
+      {measurement && <Text style={styles.footnote}>Mesurées sur photo le {dateLabel(new Date(measurement.measuredAt))} · à vérifier</Text>}
+      {([{ key: 'height', label: 'Hauteur (cm)', numeric: true }, { key: 'width', label: 'Largeur (cm, facultatif)', numeric: true }, { key: 'pot', label: 'Diamètre du pot (cm)', numeric: true }] as { key: FormField; label: string; placeholder?: string; numeric?: boolean }[]).filter(f => !irrigation.automatic || invalidField === f.key || !['interval', 'waterAmount'].includes(f.key)).map(f => <Field key={f.key} label={f.label} placeholder={f.placeholder} numeric={f.numeric} error={invalidField === f.key ? error : undefined} value={form[f.key]} onChange={value => updateForm(f.key, value)} />)}
+      <Field label="Profondeur du pot (cm)" numeric value={Number.isNaN(irrigation.depth) ? '' : String(irrigation.depth)} error={invalidField === 'depth' ? error : undefined} onChange={value => { setIrrigation(c => ({ ...c, depth: value ? Number(value) : NaN })); if (invalidField === 'depth') setError(''); }} /></View>
+      <View style={styles.task}><Text style={styles.sectionTitle}>Emplacement</Text>
       {garden.home ? <PlacementPicker home={garden.home} species={form.species} position={position} disabled={disabled} onChange={next => {
         setPosition(next);
         if (!next) return;
         const area = levelForPosition(garden.home!, next)?.areas.find(a => a.id === next.areaId);
         const estimate = estimatePlacement(garden.home!, next, form.species);
         if (area) { setForm(f => ({ ...f, room: area.name })); setIrrigation(c => ({ ...c, location: area.kind === 'garden' ? 'outdoor' : 'indoor', exposure: estimate?.hours != null ? estimate.exposure : c.exposure })); }
-      }} /> : <Text style={styles.footnote}>Créez votre plan dans « Ma maison » pour placer cette plante et estimer sa lumière.</Text>}
-      {([{ key: 'interval', label: 'Fréquence manuelle (jours, utilisée si calcul désactivé)', numeric: true }, { key: 'waterAmount', label: 'Dose manuelle (ml, utilisée si calcul désactivé)', numeric: true }, { key: 'height', label: 'Hauteur de la plante (cm)', numeric: true }, { key: 'width', label: 'Largeur de la plante (cm, facultatif)', numeric: true }, { key: 'pot', label: 'Diamètre du pot (cm)', numeric: true }, { key: 'temperature', label: 'Température de la pièce ou de repli météo (°C)', numeric: true }, { key: 'soil', label: 'Terreau conseillé / notes (rétention réelle choisie ci-dessus)' }] as { key: FormField; label: string; placeholder?: string; numeric?: boolean }[]).filter(f => !irrigation.automatic || invalidField === f.key || !['interval', 'waterAmount'].includes(f.key)).map(f => <Field key={f.key} label={f.label} placeholder={f.placeholder} numeric={f.numeric} error={invalidField === f.key ? error : undefined} value={form[f.key]} onChange={value => updateForm(f.key, value)} />)}
-      <View style={styles.task}><Text style={styles.sectionTitle}>Adapter l’arrosage</Text><View style={styles.section}><Text style={styles.body}>Calcul automatique</Text><Switch accessibilityLabel="Calcul automatique de l’arrosage" value={irrigation.automatic} onValueChange={automatic => setIrrigation(c => ({ ...c, automatic }))} /></View><Field label="Profondeur utile du pot (cm)" numeric value={Number.isNaN(irrigation.depth) ? '' : String(irrigation.depth)} error={invalidField === 'depth' ? error : undefined} onChange={value => { setIrrigation(c => ({ ...c, depth: value ? Number(value) : NaN })); if (invalidField === 'depth') setError(''); }} />
+      }} /> : <Text style={styles.footnote}>Astuce : créez votre plan dans « Ma maison » pour estimer sa lumière.</Text>}
+      {([
+        ['location', 'Intérieur ou extérieur', [['indoor', 'Intérieur'], ['outdoor', 'Extérieur']]],
+        ['exposure', 'Lumière', [['shade', 'Faible lumière'], ['indirect', 'Lumière indirecte'], ['sun', 'Soleil direct']]],
+      ] as const).map(([key, label, options]) => <View key={key} style={styles.field}><Text style={styles.label}>{label}</Text><View style={[styles.row, { flexWrap: 'wrap' }]}>{options.map(([value, title]) => <Button key={value} title={`${irrigation[key] === value ? '✓ ' : ''}${title}`} selected={irrigation[key] === value} onPress={() => setIrrigation(c => ({ ...c, [key]: value }))} />)}</View>{key === 'exposure' && <LightMeasure key={editingId ?? 'new'} reading={lightReading} room={form.room} active={modal} disabled={disabled} onChange={setLightReading} />}</View>)}
+      {([{ key: 'temperature', label: 'Température (°C)', numeric: true }] as { key: FormField; label: string; placeholder?: string; numeric?: boolean }[]).filter(f => !irrigation.automatic || invalidField === f.key || !['interval', 'waterAmount'].includes(f.key)).map(f => <Field key={f.key} label={f.label} placeholder={f.placeholder} numeric={f.numeric} error={invalidField === f.key ? error : undefined} value={form[f.key]} onChange={value => updateForm(f.key, value)} />)}
+      </View>
+      </>}
+      {formStep === 2 && <>
+      <View style={styles.task}><Text style={styles.sectionTitle}>Pot et substrat</Text>
       {([
         ['material', 'Matériau du pot', [['plastic', 'Plastique / émaillé'], ['terracotta', 'Terre cuite']]],
         ['drainage', 'Trous de drainage', [['yes', 'Oui'], ['no', 'Non'], ['unknown', 'À vérifier']]],
-        ['location', 'Emplacement', [['indoor', 'Intérieur'], ['outdoor', 'Extérieur']]],
-        ['exposure', 'Exposition', [['shade', 'Faible lumière'], ['indirect', 'Lumière indirecte'], ['sun', 'Soleil direct']]],
-        ['season', 'Cycle actuel de la plante', [['growing', 'Croissance'], ['rest', 'Repos végétatif']]],
-      ] as const).map(([key, label, options]) => <View key={key} style={styles.field}><Text style={styles.label}>{label}</Text><View style={[styles.row, { flexWrap: 'wrap' }]}>{options.map(([value, title]) => <Button key={value} title={`${irrigation[key] === value ? '✓ ' : ''}${title}`} selected={irrigation[key] === value} onPress={() => setIrrigation(c => ({ ...c, [key]: value }))} />)}</View>{key === 'exposure' && <LightMeasure key={editingId ?? 'new'} reading={lightReading} room={form.room} active={modal} disabled={disabled} onChange={setLightReading} />}</View>)}
+      ] as const).map(([key, label, options]) => <View key={key} style={styles.field}><Text style={styles.label}>{label}</Text><View style={[styles.row, { flexWrap: 'wrap' }]}>{options.map(([value, title]) => <Button key={value} title={`${irrigation[key] === value ? '✓ ' : ''}${title}`} selected={irrigation[key] === value} onPress={() => setIrrigation(c => ({ ...c, [key]: value }))} />)}</View></View>)}
       <SubstratePicker value={substrateDetails} fallbackType={irrigation.substrate} error={invalidField === 'substrate' ? error : undefined} disabled={disabled} onChange={value => { if (invalidField === 'substrate') setError(''); setSubstrateDetails(value); setIrrigation(previous => ({ ...previous, substrate: value.type })); }} />
-      {!editingId && <Field label="Dernier arrosage connu (AAAA-MM-JJ, facultatif)" value={lastWateredInput} error={invalidField === 'lastWatered' ? error : undefined} onChange={value => { setLastWateredInput(value); if (invalidField === 'lastWatered') setError(''); }} />}
-      <Text style={styles.body}>{preview.instruction}</Text><Text style={styles.body}>Prochaine vérification : {Number.isFinite(+preview.nextCheck) ? dateLabel(preview.nextCheck) : 'date à corriger'}</Text>{preview.reasons.map(reason => <Text key={reason} style={styles.footnote}>{reason}</Text>)}<Text style={styles.footnote}>Le cycle est choisi selon la plante, sans supposer l’hémisphère. Sans capteur, l’humidité doit être vérifiée sur la fiche. Les dimensions décrivent le pot intérieur, pas le cache-pot.</Text></View>
+      {([{ key: 'soil', label: 'Terreau / notes' }] as { key: FormField; label: string; placeholder?: string; numeric?: boolean }[]).filter(f => !irrigation.automatic || invalidField === f.key || !['interval', 'waterAmount'].includes(f.key)).map(f => <Field key={f.key} label={f.label} placeholder={f.placeholder} numeric={f.numeric} error={invalidField === f.key ? error : undefined} value={form[f.key]} onChange={value => updateForm(f.key, value)} />)}
+      </View>
+      <View style={styles.task}><Text style={styles.sectionTitle}>Rythme d’arrosage</Text><View style={styles.section}><Text style={styles.body}>Calcul automatique</Text><Switch accessibilityLabel="Calcul automatique de l’arrosage" value={irrigation.automatic} onValueChange={automatic => setIrrigation(c => ({ ...c, automatic }))} /></View>
+      {([
+        ['season', 'Cycle', [['growing', 'Croissance'], ['rest', 'Repos végétatif']]],
+      ] as const).map(([key, label, options]) => <View key={key} style={styles.field}><Text style={styles.label}>{label}</Text><View style={[styles.row, { flexWrap: 'wrap' }]}>{options.map(([value, title]) => <Button key={value} title={`${irrigation[key] === value ? '✓ ' : ''}${title}`} selected={irrigation[key] === value} onPress={() => setIrrigation(c => ({ ...c, [key]: value }))} />)}</View></View>)}
+      {([{ key: 'interval', label: 'Fréquence (jours)', numeric: true }, { key: 'waterAmount', label: 'Dose (ml)', numeric: true }] as { key: FormField; label: string; placeholder?: string; numeric?: boolean }[]).filter(f => !irrigation.automatic || invalidField === f.key || !['interval', 'waterAmount'].includes(f.key)).map(f => <Field key={f.key} label={f.label} placeholder={f.placeholder} numeric={f.numeric} error={invalidField === f.key ? error : undefined} value={form[f.key]} onChange={value => updateForm(f.key, value)} />)}
+      {!editingId && <Field label="Dernier arrosage (AAAA-MM-JJ, facultatif)" value={lastWateredInput} error={invalidField === 'lastWatered' ? error : undefined} onChange={value => { setLastWateredInput(value); if (invalidField === 'lastWatered') setError(''); }} />}
+      <Text style={styles.body}>{preview.instruction}</Text><Text style={styles.body}>Prochaine vérification : {Number.isFinite(+preview.nextCheck) ? dateLabel(preview.nextCheck) : 'date à corriger'}</Text><Details label="Comment c’est calculé" openLabel="Masquer le calcul">{preview.reasons.map(reason => <DetailText key={reason}>{reason}</DetailText>)}<DetailText>Le cycle est choisi selon la plante, sans supposer l’hémisphère. Sans capteur, vérifiez l’humidité sur la fiche. Les dimensions décrivent le pot intérieur, pas le cache-pot.</DetailText></Details></View>
       </>}
-      {formStep === 2 && <>
-      <View style={styles.task}><Text style={styles.sectionTitle}>{plantDisplayName(form)}</Text><Text style={styles.body}>{form.name.trim() ? `${form.species.trim()} · ` : ''}{form.room || 'Appartement'}</Text><Text style={styles.body}>Pot de {form.pot} cm · {form.height} cm de haut</Text><Text style={styles.body}>Vérification tous les {preview.interval} jours{preview.amount > 0 ? ` · dose indicative de ${preview.amount} ml` : ''}.</Text><Text style={styles.footnote}>{preview.instruction}</Text><Button title="Modifier l’identité" secondary disabled={busy} onPress={() => moveForm(0)} /><Button title="Modifier les besoins" secondary disabled={busy} onPress={() => moveForm(1)} /></View>
-      <Text style={styles.sectionTitle}>Pour plus tard (facultatif)</Text>
+      {formStep === 3 && <>
+      <View style={styles.task}><Text style={styles.sectionTitle}>{plantDisplayName(form)}</Text><Text style={styles.body}>{form.name.trim() ? `${form.species.trim()} · ` : ''}{form.room || 'Appartement'}</Text><Text style={styles.body}>Pot de {form.pot} cm · {form.height} cm de haut</Text><Text style={styles.body}>Vérification tous les {preview.interval} jours{preview.amount > 0 ? ` · dose indicative de ${preview.amount} ml` : ''}.</Text><Button title="Modifier l’identité" secondary disabled={busy} onPress={() => moveForm(0)} /><Button title="Modifier la taille et la place" secondary disabled={busy} onPress={() => moveForm(1)} /><Button title="Modifier l’arrosage" secondary disabled={busy} onPress={() => moveForm(2)} /></View>
+      <Text style={styles.sectionTitle}>Facultatif</Text>
       <Field disabled={busy} label="Vérifier le rempotage le (AAAA-MM-JJ)" placeholder="Par défaut : dans un an" value={form.repotDate} error={invalidField === 'repotDate' ? error : undefined} onChange={value => updateForm('repotDate', value)} />
       <Field disabled={busy} label="Personne référente pendant une absence" placeholder="Prénom — note personnelle" value={form.caretaker} onChange={value => updateForm('caretaker', value)} />
       {!!form.wateringAdvice && <View style={styles.task}><Text style={styles.sectionTitle}>Conseil fourni par plant.id</Text><Text style={styles.body}>{form.wateringAdvice}</Text></View>}
-      <Text style={styles.footnote}>La reconnaissance est une proposition, pas une certitude. Le calcul automatique utilise le pot et son substrat, l’espèce et l’environnement. Les coefficients sont indicatifs : l’humidité réelle prime sur l’échéance. Les dimensions ne peuvent pas être déduites d’une photo sans repère d’échelle.</Text>
+      <Details label="À savoir" openLabel="Masquer"><DetailText>La reconnaissance est une proposition, pas une certitude. Le calcul utilise le pot, son substrat, l’espèce et l’environnement ; ses coefficients sont indicatifs et l’humidité réelle prime sur l’échéance.</DetailText></Details>
       </>}
       {!!error && !invalidField && <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.error}>{error}</Text>}
       </View>
       </PanelEntrance>
-      <View style={styles.formActions}>{formStep > 0 && <Button title="← Précédent" secondary disabled={disabled} onPress={() => moveForm(formStep - 1)} />}{formStep < 2 ? <Button title={formStep === 0 ? 'Continuer : ses besoins →' : 'Vérifier ma fiche →'} disabled={disabled} onPress={() => moveForm(formStep + 1)} /> : <Button pending={busy} title={busy ? 'Enregistrement…' : editingId ? 'Enregistrer les modifications' : 'Ajouter la plante'} onPress={() => void addPlant()} disabled={disabled} />}</View>
+      <View style={styles.formActions}>{formStep > 0 && <Button title="← Précédent" secondary disabled={disabled} onPress={() => moveForm(formStep - 1)} />}{formStep < FORM_STEPS.length - 1 ? <Button title={['Continuer : taille et place →', 'Continuer : arrosage →', 'Vérifier ma fiche →'][formStep]} disabled={disabled} onPress={() => moveForm(formStep + 1)} /> : <Button pending={busy} title={busy ? 'Enregistrement…' : editingId ? 'Enregistrer les modifications' : 'Ajouter la plante'} onPress={() => void addPlant()} disabled={disabled} />}</View>
     </ScrollView></KeyboardAvoidingView></SafeAreaView></PagePanel>
     <PagePanel visible={!!current && !modal} animationType="none" onRequestClose={() => setSelected(null)}><SafeAreaView style={styles.safe}>
       {noticeMessage}

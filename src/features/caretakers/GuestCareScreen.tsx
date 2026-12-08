@@ -10,6 +10,7 @@ import { loadGuestGarden, waterGuestPlant, type SharedGarden } from '../accounts
 import { wateringPlan } from '../plants/irrigation';
 import { PlantVisual } from '../plants/PlantVisual';
 import { PrivacyScreen } from '../privacy/PrivacyScreen';
+import { Details, DetailText } from '../../shared/ui/Details';
 
 export function GuestCareScreen({ invitation, onExit }: { invitation: string; onExit: () => void }) {
   const styles = useReadableStyles(baseStyles);
@@ -54,7 +55,7 @@ export function GuestCareScreen({ invitation, onExit }: { invitation: string; on
   return <SafeAreaView style={styles.page}><ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
     <View style={styles.toolbar}><Text style={styles.brand}>Phytolie.</Text><ActionButton title="Quitter cet espace" secondary onPress={onExit} /></View>
     {privacy ? <PrivacyScreen onBack={() => setPrivacy(false)} backLabel="Espace invité" /> : <>
-      <View style={styles.intro}><Text accessibilityRole="header" style={styles.title}>Un jardin vous est confié.</Text><Text style={styles.body}>Retrouvez les consignes et confirmez les arrosages des plantes confiées.</Text></View>
+      <View style={styles.intro}><Text accessibilityRole="header" style={styles.title}>Un jardin vous est confié.</Text><Text style={styles.body}>Consignes et arrosages des plantes confiées.</Text></View>
       {loading && <Text accessibilityLiveRegion="polite" style={styles.body}>{garden ? 'Actualisation du jardin…' : 'Ouverture du jardin partagé…'}</Text>}
       <ActionFeedback message={error || message} tone={error ? 'error' : 'success'} />
       <ActionButton title={loading ? 'Chargement…' : 'Actualiser le jardin'} secondary pending={loading} disabled={busy} onPress={() => void refresh()} />
@@ -70,7 +71,7 @@ export function GuestCareScreen({ invitation, onExit }: { invitation: string; on
           </View>;
         })}
       </>}
-      <Text style={styles.small}>Cet espace permet de consulter les plantes confiées et d’enregistrer leurs arrosages. Le propriétaire peut retirer cet accès à tout moment.</Text>
+      <Details label="À propos de cet accès" openLabel="Masquer"><DetailText>Cet espace permet de consulter les plantes confiées et d’enregistrer leurs arrosages. Le propriétaire peut retirer cet accès à tout moment.</DetailText></Details>
       <ActionButton title="Confidentialité et données personnelles" secondary onPress={() => setPrivacy(true)} />
     </>}
   </ScrollView></SafeAreaView>;

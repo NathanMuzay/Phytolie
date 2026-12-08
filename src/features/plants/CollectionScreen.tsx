@@ -12,8 +12,8 @@ import { filterCollection } from './collection';
 import { PlantVisual } from './PlantVisual';
 import { Reveal, ScalePressable, SplitHeading, useAfterTransition } from '../../shared/ui/motion';
 
-export function CollectionScreen({ plants, disabled, onAdd, onOpen, onTasks }: {
-  plants: Plant[]; disabled: boolean; onAdd: () => void; onOpen: (plant: Plant) => void; onTasks: () => void;
+export function CollectionScreen({ plants, disabled, onAdd, onOpen, onTasks, onScan }: {
+  plants: Plant[]; disabled: boolean; onAdd: () => void; onOpen: (plant: Plant) => void; onTasks: () => void; onScan: () => void;
 }) {
   const styles = useReadableStyles(baseStyles);
   // The garden and the carousel are the heaviest blocks: build them once the page has arrived.
@@ -55,6 +55,7 @@ export function CollectionScreen({ plants, disabled, onAdd, onOpen, onTasks }: {
           {!plants.length ? <ActionButton onDark title="Ajouter ma première plante" onPress={onAdd} disabled={disabled} />
             : due ? <><ActionButton onDark title="Voir les soins du jour" onPress={onTasks} /><ActionButton onDark secondary title="Ajouter une plante" onPress={onAdd} disabled={disabled} /></>
             : <><ActionButton onDark title="Ajouter une plante" onPress={onAdd} disabled={disabled} /><ActionButton onDark secondary title="Voir l’agenda des soins" onPress={onTasks} /></>}
+          <ActionButton onDark secondary title="Scanner en magasin" onPress={onScan} />
         </View>
       </View>
       {activeCount > 0 && <View style={[styles.heroGarden, wide && styles.heroGardenWide]}>{settled && <LivingGarden plants={sortPlantsByUrgency(plants.filter(p => !p.archivedAt))} onOpen={onOpen} />}</View>}

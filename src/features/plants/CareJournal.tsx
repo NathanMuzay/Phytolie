@@ -8,6 +8,7 @@ import { defaultRepotObservations, repottingAdvice, type RepotObservations } fro
 import { validSubstrate } from './substrates';
 import { SubstratePicker } from './SubstratePicker';
 import { DoseGauge } from '../../shared/ui/flourishes';
+import { Details, DetailText } from '../../shared/ui/Details';
 
 export function CareJournal({ plant, disabled, onSave }: { plant: Plant; disabled: boolean; onSave: (next: Plant, message: string) => Promise<boolean> }) {
   const styles = useReadableStyles(baseStyles);
@@ -70,16 +71,16 @@ export function CareJournal({ plant, disabled, onSave }: { plant: Plant; disable
     {!plant.archivedAt && <View style={styles.row}><ActionButton title="Saisir un arrosage daté" secondary disabled={locked} onPress={() => open('watering')} /><ActionButton title="Confirmer un rempotage" secondary disabled={locked} onPress={() => open('repotting')} /></View>}
     {mode && !plant.archivedAt && <View style={styles.form}>
       <Text accessibilityRole="header" style={styles.label}>{mode === 'watering' ? editId ? 'Corriger cet arrosage' : 'Nouvel arrosage' : 'Rempotage réalisé'}</Text>
-      <Text style={styles.small}>Date et heure locales. Les dates futures sont refusées.</Text>
+      
       {field('Date du soin (AAAA-MM-JJ)', date, setDate, false, 10, 'date')}{field('Heure du soin (HH:MM)', time, setTime, false, 5, 'time')}
-      {mode === 'watering' ? <>{field('Quantité réellement versée (ml, facultatif)', amount, setAmount, true, 8, 'amount')}<DoseGauge value={Number(amount.replace(',', '.')) || null} advised={plant.waterAmount ?? undefined} /><Text style={styles.small}>Laissez vide si vous ne connaissez pas la quantité. Cette valeur décrit le soin ; elle ne remplace pas la dose conseillée.</Text></> : <>
+      {mode === 'watering' ? <>{field('Quantité versée (ml, facultatif)', amount, setAmount, true, 8, 'amount')}<DoseGauge value={Number(amount.replace(',', '.')) || null} advised={plant.waterAmount ?? undefined} /></> : <>
         <Text style={styles.label}>{advice.title}</Text>
         {([['roots', 'Racines', [['unknown', 'Non observées'], ['comfortable', 'À l’aise'], ['crowded', 'À l’étroit']]], ['soil', 'État du substrat', [['unknown', 'Non observé'], ['healthy', 'Aéré et drainant'], ['compacted', 'Tassé / drainant mal']]], ['growth', 'Croissance observée', [['unknown', 'À préciser'], ['growing', 'Active'], ['rest', 'Au repos']]]] as const).map(([key, title, options]) => <View key={key} style={styles.field}><Text style={styles.label}>{title}</Text><View style={styles.row}>{options.map(([value, title]) => <ActionButton key={value} title={`${observations[key] === value ? '✓ ' : ''}${title}`} selected={observations[key] === value} disabled={locked} onPress={() => setObservations(previous => ({ ...previous, [key]: value }))} />)}</View></View>)}
-        {advice.reasons.map(reason => <Text key={reason} style={styles.small}>{reason}</Text>)}<ActionButton title="Conseils de rempotage RHS ↗" secondary onPress={() => void Linking.openURL(advice.source)} />
-        {field('Nouveau diamètre du pot (cm)', pot, setPot, true, 6, 'pot')}{field('Nouvelle profondeur utile (cm)', depth, setDepth, true, 6, 'depth')}
-        <Text style={styles.small}>Le même pot peut être conservé si seul le substrat est renouvelé. Aucun arrosage n’est créé par le rempotage.</Text>
+        <Details label="Pourquoi ce conseil" openLabel="Masquer">{advice.reasons.map(reason => <DetailText key={reason}>{reason}</DetailText>)}<ActionButton title="Conseils de rempotage RHS ↗" secondary onPress={() => void Linking.openURL(advice.source)} /></Details>
+        {field('Nouveau diamètre du pot (cm)', pot, setPot, true, 6, 'pot')}{field('Nouvelle profondeur (cm)', depth, setDepth, true, 6, 'depth')}
+        
         <SubstratePicker value={substrate} disabled={locked} error={invalidField === 'substrate' ? error : undefined} onChange={value => { setSubstrate(value); if (invalidField === 'substrate') { setError(''); setInvalidField(undefined); } }} />
-        {field('Prochain contrôle de rempotage (AAAA-MM-JJ)', nextCheck, setNextCheck, false, 10, 'nextCheck')}<Text style={styles.small}>La date proposée dans un an est un rappel modifiable pour observer la motte.</Text>
+        {field('Prochain contrôle (AAAA-MM-JJ)', nextCheck, setNextCheck, false, 10, 'nextCheck')}
       </>}
       {field('Note du soin (facultatif)', note, setNote)}
       <View style={styles.row}><ActionButton pending={saving} title={saving ? 'Enregistrement…' : 'Enregistrer le soin'} disabled={locked} onPress={submit} /><ActionButton title="Abandonner la saisie" secondary disabled={locked} onPress={() => { setMode(null); setError(''); }} /></View>

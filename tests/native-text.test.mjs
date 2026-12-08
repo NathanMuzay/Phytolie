@@ -8,7 +8,8 @@ function rawText(source) {
   const ast = ts.createSourceFile('screen.js', output, ts.ScriptTarget.Latest, true);
   const found = [];
   function visit(node) {
-    if (ts.isCallExpression(node) && /^_jsxs?$/.test(node.expression.getText(ast)) && node.arguments[0]?.getText(ast) !== 'Text') {
+    // DetailText (shared/ui/Details) renders its children inside a Text.
+    if (ts.isCallExpression(node) && /^_jsxs?$/.test(node.expression.getText(ast)) && !['Text', 'DetailText'].includes(node.arguments[0]?.getText(ast) ?? '')) {
       const props = node.arguments[1];
       if (props && ts.isObjectLiteralExpression(props)) {
         for (const prop of props.properties) {

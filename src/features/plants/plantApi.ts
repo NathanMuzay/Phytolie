@@ -62,3 +62,16 @@ export async function detectPhotoDimensions(image: string, size: ImageSize, refe
   if (!validLandmarks(result?.points)) throw new Error('Points reçus invalides. Placez-les manuellement.');
   return result.points;
 }
+
+export type PlantLabel = { barcode: string | null; scientificName: string | null; commonName: string | null };
+/** Reads the barcode digits and the plant name printed on a shop label. */
+export async function readPlantLabel(image: string, token?: string): Promise<PlantLabel> {
+  const apiUrl = getApiBase();
+  if (!apiUrl) throw new Error('Serveur non configuré. Saisissez le nom de la plante.');
+  const result = await requestJson(`${apiUrl}/label`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify({ image }),
+  }, 45000, 'La lecture dépasse 45 secondes. Réessayez ou saisissez le nom.') as PlantLabel;
+  if (!result || (result.barcode !== null && typeof result.barcode !== 'string')) throw new Error('Lecture d’étiquette invalide. Saisissez le nom de la plante.');
+  return { barcode: result.barcode ?? null, scientificName: result.scientificName ?? null, commonName: result.commonName ?? null };
+}

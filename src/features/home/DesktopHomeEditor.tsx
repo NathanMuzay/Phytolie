@@ -7,6 +7,7 @@ import { checkedSnapshot, editOpening, editWall, editWindow, editorId, nearestWa
 import { structureElements } from './PlanArtwork';
 import { palette, useReadableStyles, useThemePalette } from '../../shared/ui/theme';
 import { plantDisplayName, type Plant } from '../../shared/model';
+import { Details, DetailText } from '../../shared/ui/Details';
 const svg = React.createElement;
 type Tool = 'select' | 'room' | 'garden' | 'wall' | 'curve' | 'door' | 'window' | 'pan';
 type Drag = { origin: PlanPoint; snapshot: EditorSnapshot; key: string; handle?: string; view: { x: number; y: number; width: number; height: number } };
@@ -325,7 +326,7 @@ export function DesktopHomeEditor({ initial, plants, onApply, onClose }: { initi
           <Property label="Latitude (facultatif)" value={home.latitude ?? ''} numeric allowEmpty onChange={v => publish({ ...snapshot, home: { ...snapshot.home, latitude: v.trim() ? number(v) : undefined } })} />
           <EditorButton title="Importer une image de fond" onPress={() => void importPlan()} disabled={saving} />
           {home.background && <EditorButton title="Retirer le fond importé" onPress={() => publish({ ...snapshot, home: { ...snapshot.home, background: undefined } })} disabled={saving} />}
-          <Text style={styles.hint}>Les pièces servent à placer les plantes. Les fenêtres extérieures, l’orientation et la latitude servent à estimer leur lumière. Les cloisons et portes décrivent l’aménagement ; leurs ombres ne sont pas calculées.</Text>
+          <Details label="À quoi sert chaque élément" openLabel="Masquer"><DetailText>Les pièces servent à placer les plantes. Les fenêtres extérieures, l’orientation et la latitude estiment leur lumière. Les cloisons et portes décrivent l’aménagement ; leurs ombres ne sont pas calculées.</DetailText></Details>
         </>}
         </View>
         {!!selected && <EditorButton title={area ? 'Supprimer la zone et ses placements' : wall ? 'Supprimer le mur et ses ouvertures' : 'Supprimer la sélection'} onPress={removeSelected} disabled={saving} />}
@@ -334,7 +335,7 @@ export function DesktopHomeEditor({ initial, plants, onApply, onClose }: { initi
         {!home.areas.length && <Text style={styles.hint}>Commencez par dessiner une pièce, puis ajoutez ses fenêtres et portes.</Text>}
       </ScrollView>
     </View>
-    <View style={styles.footer}>{!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}<Text style={styles.hint}>Ctrl/Cmd Z : annuler · Maj Z / Ctrl Y : rétablir · Suppr : retirer · Flèches : déplacer · Maj : pas de 1 m · Molette : zoom · Échap : annuler le geste</Text></View>
+    <View style={styles.footer}>{!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}<Details label="Raccourcis clavier" openLabel="Masquer les raccourcis"><DetailText>Ctrl/Cmd Z : annuler · Maj Z / Ctrl Y : rétablir · Suppr : retirer · Flèches : déplacer · Maj : pas de 1 m · Molette : zoom · Échap : annuler le geste</DetailText></Details></View>
     <Modal visible={confirmClose} transparent animationType="none" onRequestClose={() => setConfirmClose(false)}><View style={styles.confirmOverlay}><View accessibilityViewIsModal style={styles.confirm}><Text style={styles.heading}>Fermer sans enregistrer ?</Text><Text style={styles.text}>Les modifications faites dans cet éditeur seront abandonnées.</Text><EditorButton title="Continuer à modifier" onPress={() => setConfirmClose(false)} /><EditorButton title="Enregistrer et fermer" onPress={() => { setConfirmClose(false); void apply(); }} /><EditorButton title="Abandonner les modifications" onPress={onClose} /></View></View></Modal>
   </View></PropertyValidation.Provider></Modal>;
 }

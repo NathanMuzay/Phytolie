@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { identifyImage, IdentificationError } from './identification.mjs';
 import { reconstructFloor } from './floorPlan.mjs';
 import { detectDimensions, MeasurementError } from './measurement.mjs';
+import { readPlantLabel, LabelError } from './label.mjs';
 import { securityConfig, createSecurity, requestIdentity, securityHeaders } from './security.mjs';
 
 process.umask(0o077);
@@ -48,7 +49,7 @@ function methodFor(path) {
   if (path === '/garden') return ['GET', 'PUT'];
   if (path === '/delegations') return ['GET', 'POST'];
   if (path === '/delegations/activity') return ['GET'];
-  if (['/auth/register', '/auth/login', '/auth/logout', '/auth/logout-all', '/auth/password', '/identify', '/measure', '/floor-plan', '/delegations/accept'].includes(path)) return ['POST'];
+  if (['/auth/register', '/auth/login', '/auth/logout', '/auth/logout-all', '/auth/password', '/identify', '/measure', '/label', '/floor-plan', '/delegations/accept'].includes(path)) return ['POST'];
   const match = /^\/delegations\/[a-zA-Z0-9-]+\/(revoke|garden|water)$/.exec(path);
   return match ? [match[1] === 'garden' ? 'GET' : 'POST'] : undefined;
 }
@@ -138,7 +139,7 @@ const server = createServer({ maxHeaderSize: 8192, headersTimeout: 10000, reques
       if (action === 'garden') return send(response, 200, delegations.garden(token, id));
       return send(response, 200, delegations.water(token, id, await readJson(request, 4096)));
     }
-    if (route === '/identify' || route === '/measure') {
+    if (route === '/identify' || route === '/measure' || route === '/label') {
       const service = route.slice(1);
       security.consume(`${service}-ip`, ip, 20, 15 * MINUTE);
       security.consume(`${service}-user`, user.id, 10, 15 * MINUTE);
@@ -148,14 +149,15 @@ const server = createServer({ maxHeaderSize: 8192, headersTimeout: 10000, reques
       const input = await readJson(request, 12 * 1024 * 1024);
       if (service === 'identify' && !API_KEY) throw new HttpError(503, 'Service d’identification indisponible.');
       if (service === 'measure' && !process.env.OPENAI_API_KEY) throw new HttpError(503, 'Mesure IA non configurée (OPENAI_API_KEY). Placez les points manuellement.');
+      if (service === 'label' && !process.env.OPENAI_API_KEY) throw new HttpError(503, 'Lecture d’étiquette non configurée (OPENAI_API_KEY). Photographiez la plante ou saisissez son nom.');
       security.consume(`${service}-budget`, 'global', service === 'identify' ? config.identifyDaily : config.measureDaily, DAY);
-      const result = service === 'identify' ? await identifyImage(input.image, { apiKey: API_KEY }) : await detectDimensions(input);
+      const result = service === 'identify' ? await identifyImage(input.image, { apiKey: API_KEY }) : service === 'label' ? await readPlantLabel(input) : await detectDimensions(input);
       return send(response, 200, result);
     }
     throw new HttpError(404, 'Route introuvable.');
   } catch (error) {
     if (response.destroyed || response.headersSent) return;
-    const known = error instanceof HttpError || error instanceof IdentificationError || error instanceof MeasurementError;
+    const known = error instanceof HttpError || error instanceof IdentificationError || error instanceof MeasurementError || error instanceof LabelError;
     if (!known) security.audit({ event: 'internal-error', requestId, route });
     const status = known ? error.status : 500;
     if (error.retryAfter) response.setHeader('Retry-After', String(error.retryAfter));

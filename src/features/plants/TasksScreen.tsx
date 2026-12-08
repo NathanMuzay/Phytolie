@@ -9,6 +9,7 @@ import { wateringTolerance } from './tolerance';
 import { ActionButton as Action } from '../../shared/ui/ActionButton';
 import { fonts, palette, useReadableStyles } from '../../shared/ui/theme';
 import { CountUp, Float, Reveal, SplitHeading } from '../../shared/ui/motion';
+import { Details, DetailText } from '../../shared/ui/Details';
 
 const dateLabel = (date: Date) => date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
 type Props = {
@@ -51,16 +52,12 @@ function CareCard({ plant, disabled, pending, onWatered, onObserve, onOpenPlant 
       <Action title={pending === 'moist' ? 'Enregistrement…' : 'Terreau encore humide'} pending={pending === 'moist'} secondary disabled={disabled} onPress={() => onObserve(plant, 'moist')} />
     </View>
     <Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={`${expanded ? 'Masquer' : 'Afficher'} les conseils pour ${plantDisplayName(plant)}`} onPress={() => setExpanded(value => !value)} style={styles.disclosure}>
-      <Text style={styles.disclosureText}>{expanded ? 'Masquer les conseils' : 'Conseils et détails'}</Text><DisclosureMark expanded={expanded} style={styles.disclosureText} />
+      <Text style={styles.disclosureText}>{expanded ? 'Masquer' : 'Plus de détails'}</Text><DisclosureMark expanded={expanded} style={styles.disclosureText} />
     </Pressable>
     {expanded && <Reveal distance={8} blur={false}><View style={styles.details}>
-      <Text style={styles.small}>{plan.instruction}</Text>
-      <Text style={styles.small}>Vérification tous les {plan.interval} jours · échéance le {dateLabel(plan.nextCheck)}.</Text>
-      <Text style={styles.hintTitle}>Marge de retard indicative</Text>
-      <Text style={styles.small}>{tolerance.message}</Text>
-      {tolerance.deadline && <Text style={styles.small}>Limite indicative : {tolerance.deadline.toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}{tolerance.hours ? ` · marge de ${tolerance.hours} h` : ''}.</Text>}
-      <Text style={styles.small}>Ne compensez pas un retard par une dose plus forte.</Text>
-      {plan.reasons.map(reason => <Text key={reason} style={styles.small}>{reason}</Text>)}
+      <Text style={styles.small}>Tous les {plan.interval} jours · prochaine le {dateLabel(plan.nextCheck)}</Text>
+      <Details label="Retard et calcul" openLabel="Masquer"><DetailText>{plan.instruction}</DetailText><DetailText>{tolerance.message}</DetailText>
+      {tolerance.deadline && <DetailText>Limite indicative : {tolerance.deadline.toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}{tolerance.hours ? ` · marge de ${tolerance.hours} h` : ''}.</DetailText>}<DetailText>Ne compensez pas un retard par une dose plus forte.</DetailText>{plan.reasons.map(reason => <DetailText key={reason}>{reason}</DetailText>)}</Details>
       {plant.irrigation?.checkedAt && <Text style={styles.small}>Terreau déclaré {plant.irrigation.moisture === 'moist' ? 'humide' : 'sec'} le {dateLabel(new Date(plant.irrigation.checkedAt))}.</Text>}
       {!!plant.caretaker && <Text style={styles.small}>Référent : {plant.caretaker}</Text>}
       <Action title={pending === 'dry' ? 'Enregistrement…' : 'Signaler un terreau sec'} pending={pending === 'dry'} secondary disabled={disabled} onPress={() => onObserve(plant, 'dry')} />
@@ -102,7 +99,7 @@ export function TasksScreen({ plants: allPlants, disabled, pendingCare, onWatere
       <View style={[styles.agenda, twoColumns && styles.agendaWide]}>
         <View style={styles.agendaPanel}>
           <View style={styles.sectionHeading}><Text accessibilityRole="header" style={styles.sectionTitle}>À venir</Text><Text style={styles.count}>{upcoming.length}</Text></View>
-          <Text style={styles.small}>Les prochaines vérifications du terreau.</Text>
+          
           {upcoming.map(plant => {
             const date = dueDate(plant);
             return <Pressable key={plant.id} accessibilityRole="button" accessibilityLabel={`Ouvrir ${plantDisplayName(plant)}, vérification le ${dateLabel(date)}`} onPress={() => onOpenPlant(plant)} style={({ pressed }) => [styles.agendaRow, pressed && { opacity: .5 }]}>
@@ -114,7 +111,7 @@ export function TasksScreen({ plants: allPlants, disabled, pendingCare, onWatere
         </View>
         <View style={styles.agendaPanel}>
           <Text accessibilityRole="header" style={styles.sectionTitle}>Rempotage</Text>
-          <Text style={styles.small}>Un repère pour vérifier la place des racines.</Text>
+          
           {repotting.map(plant => <Pressable key={plant.id} accessibilityRole="button" accessibilityLabel={`Ouvrir ${plantDisplayName(plant)}, rempotage à vérifier le ${dateLabel(new Date(plant.repotDate))}`} onPress={() => onOpenPlant(plant)} style={({ pressed }) => [styles.agendaRow, pressed && { opacity: .5 }]}>
             <View style={styles.agendaCopy}><Text style={styles.agendaName}>{plantDisplayName(plant)}</Text><Text style={styles.small}>{dateLabel(new Date(plant.repotDate))}</Text></View>
             {daysUntil(new Date(plant.repotDate)) <= 0 ? <Text style={styles.repotBadge}>À vérifier</Text> : <Text style={styles.arrow}>↗</Text>}

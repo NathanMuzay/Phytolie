@@ -13,6 +13,7 @@ import { ActionButton } from '../../shared/ui/ActionButton';
 import { ActionFeedback } from '../../shared/ui/ActionFeedback';
 import { SpeciesField } from '../plants/SpeciesField';
 import { palette, fonts, useReadableStyles, useThemePalette } from '../../shared/ui/theme';
+import { Details, DetailText } from '../../shared/ui/Details';
 const id = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 function Action({ title, onPress, disabled = false, expanded }: { title: string; onPress: () => void; disabled?: boolean; expanded?: boolean }) {
   const styles = useReadableStyles(baseStyles);
@@ -287,7 +288,7 @@ export function HomeScreen({ session, home, plants, latitude, disabled, onSave }
     </View>
     {(!configure || !!home) && <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.subtitle}>Plans par niveau</Text>
-      <Text style={styles.body}>Importez un plan pour chaque niveau à aménager. Les niveaux sans tracé sont indiqués dans la liste.</Text>
+      <Text style={styles.body}>Un plan par niveau.</Text>
       <View style={styles.row}>{[...levels].sort((a, b) => a.floor - b.floor).map(item =>
         <ActionButton key={item.floor} title={levelLabel(item.floor) + (item.areas.length || item.walls?.length ? '' : ' · plan à ajouter')} selected={item.floor === level.floor} disabled={levelActionsBlocked} onPress={() => { setFloor(item.floor); setFloorToDelete(undefined); setError(''); }} />
       )}</View>
@@ -392,7 +393,7 @@ function FloorEditor({ session, home, plants, latitude, disabled, onSave, onDirt
   return <View style={{ gap: 24 }}>
     <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.subtitle}>Importer le plan de ce niveau</Text>
-      <Text style={styles.body}>Choisissez une vue de dessus, puis indiquez la largeur réelle entre les murs les plus éloignés. Les terrasses hachurées peuvent être détectées et incluses dans le plan.</Text>
+      <Text style={styles.body}>Une vue de dessus et sa largeur réelle suffisent.</Text><Details><DetailText>Indiquez la largeur entre les murs les plus éloignés. Les terrasses hachurées peuvent être détectées et incluses dans le plan.</DetailText></Details>
       <ActionButton title="Choisir une image du plan" secondary disabled={blocked} onPress={() => void importPlan()} />
       {!!importImage && <>
         <Image source={{ uri: importImage }} resizeMode="contain" accessibilityLabel="Image du plan à analyser" style={{ width: '100%', height: 200 }} />
@@ -404,7 +405,7 @@ function FloorEditor({ session, home, plants, latitude, disabled, onSave, onDirt
     </View>
     {!!points.length && <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.subtitle}>Où mesurer les lux</Text>
-      <Text style={styles.body}>Mesurez à hauteur du feuillage. Comparez les points proches des fenêtres avec le centre des pièces, dans les conditions habituelles.</Text>
+      <Details label="Conseils de mesure" openLabel="Masquer"><DetailText>Mesurez à hauteur du feuillage. Comparez les points proches des fenêtres avec le centre des pièces, dans les conditions habituelles.</DetailText></Details>
       <PlanCanvas home={draft} disabled showLux />
       {points.map((point, index) => <Text key={point.id} style={styles.body}>{index + 1}. {point.room} · {point.label}</Text>)}
     </View>}
@@ -430,7 +431,7 @@ function FloorEditor({ session, home, plants, latitude, disabled, onSave, onDirt
         {coordinates && <View style={{ gap: 16 }}><View style={styles.row}>{(['width', 'height'] as const).map(key => <Input key={key} disabled={blocked} numeric label={key === 'width' ? 'Largeur du plan (m)' : 'Hauteur du plan (m)'} value={draft[key]} change={s => change({ ...draft, [key]: s.trim() ? Number(s.replace(',', '.')) : NaN })} />)}</View><View style={styles.row}><Action title="＋ Pièce par coordonnées" disabled={blocked} onPress={() => addArea('room')} /><Action title="＋ Jardin par coordonnées" disabled={blocked} onPress={() => addArea('garden')} /></View>{area && <><Text style={styles.label}>Coordonnées de {area.name}</Text>
 <View style={styles.row}>{(['x', 'y', 'width', 'height'] as const).map(key => <Input key={key} numeric disabled={blocked} label={{ x: 'Zone X (m)', y: 'Zone Y (m)', width: 'Largeur de la zone (m)', height: 'Profondeur de la zone (m)' }[key]} value={area[key]} change={s => updateArea({ [key]: s.trim() ? Number(s.replace(',', '.')) : NaN })} />)}</View></>}</View>}
       </View>)}
-      <View style={[styles.card, sideBySide && styles.workspacePanel]}><Text style={styles.subtitle}>Plantes à placer</Text><Text style={styles.body}>Choisissez la plante à placer.</Text><Dropdown label="Plante à placer" options={plantOptions} value={plant?.id ?? ''} disabled={blocked} onChange={setPlantId} />{plant ? <PlacementPicker key={plant.id} embedded home={draft} species={plant.species} position={positions[plant.id]} disabled={blocked} onChange={p => { setPositions(current => ({ ...current, [plant.id]: p })); setMessage('Emplacements non enregistrés.'); onDirty(); }} /> : <><PlanCanvas home={draft} disabled /><Text style={styles.body}>Ajoutez une plante à votre collection pour la placer sur le plan.</Text></>}</View>
+      <View style={[styles.card, sideBySide && styles.workspacePanel]}><Text style={styles.subtitle}>Plantes à placer</Text><Dropdown label="Plante à placer" options={plantOptions} value={plant?.id ?? ''} disabled={blocked} onChange={setPlantId} />{plant ? <PlacementPicker key={plant.id} embedded home={draft} species={plant.species} position={positions[plant.id]} disabled={blocked} onChange={p => { setPositions(current => ({ ...current, [plant.id]: p })); setMessage('Emplacements non enregistrés.'); onDirty(); }} /> : <><PlanCanvas home={draft} disabled /><Text style={styles.body}>Ajoutez une plante à votre collection pour la placer sur le plan.</Text></>}</View>
     </View>
     <Action title={details ? 'Moins de détails' : 'Plus de détails'} expanded={details} onPress={() => setDetails(v => !v)} />
     {details && <View style={{ gap: 24 }}>

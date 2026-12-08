@@ -4,6 +4,7 @@ import { Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'r
 import { File } from 'expo-file-system';
 import { detectPhotoDimensions } from '../plants/plantApi';
 import { imageFrame, landmarkNames, measureDimensions, pointFromClient, pointFromTouch, validLandmarks, type ImageSize, type LandmarkName, type Landmarks, type Measurement, type Point } from './measurement';
+import { Details, DetailText } from '../../shared/ui/Details';
 
 const labels: Record<LandmarkName, string> = {
   referenceStart: 'Début du repère', referenceEnd: 'Fin du repère', plantTop: 'Sommet de la plante', soilLevel: 'Niveau du terreau',
@@ -80,11 +81,11 @@ export function DimensionMeasure({ photo, disabled, onApply, onBusy, token }: { 
       <Text style={styles.label}>Longueur réelle du segment (cm)</Text>
       <TextInput accessibilityLabel="Longueur du repère en centimètres" value={referenceCm} editable={!disabled && !running} onChangeText={setReferenceCm} keyboardType="decimal-pad" maxLength={6} style={styles.input} />
       {!canCalibrate && <Text accessibilityRole="alert" style={styles.error}>Indiquez une longueur entre 1 et 200 cm.</Text>}
-      <Text style={styles.hint}>Grand côté A4 : 29,7 cm. Repère connu obligatoire. Analyse IA : photo transmise à OpenAI via le serveur. Placement manuel : local.</Text>
+      <Details label="Repère et confidentialité" openLabel="Masquer"><DetailText>Grand côté d’une feuille A4 : 29,7 cm. La détection automatique envoie la photo à OpenAI via le serveur ; le placement manuel reste sur l’appareil.</DetailText></Details>
       <Action title={running ? 'Analyse en cours…' : 'Détecter automatiquement les points'} disabled={disabled || running || !size || !canCalibrate || !referenceDescription.trim()} onPress={() => void detect()} />
       {!!message && <Text accessibilityLiveRegion="polite" style={styles.body}>{message}</Text>}
       <Text style={styles.label}>Vérifier ou placer les points</Text>
-      <Text style={styles.hint}>Choisissez un point ci-dessous, puis touchez sa position sur la photo. Après chaque placement, le point suivant est sélectionné. Hauteur : du terreau au sommet ; diamètre : ouverture du pot de culture, hors cache-pot.</Text>
+      <Text style={styles.hint}>Choisissez un point, puis touchez-le sur la photo.</Text>
       <View style={styles.options}>{landmarkNames.map((key, index) => <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected: active === key }} disabled={disabled || running} onPress={() => setActive(key)} style={[styles.option, active === key && styles.selected]}><Text style={styles.optionText}>{index + 1}. {labels[key]}{points[key] ? ' ✓' : ''}</Text></Pressable>)}</View>
       <Text style={styles.label}>À placer : {labels[active]}</Text>
       <View onLayout={event => setFrame({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })} style={styles.photo}>
@@ -104,7 +105,7 @@ export function DimensionMeasure({ photo, disabled, onApply, onBusy, token }: { 
       <Action title="Recommencer les points" disabled={disabled || running} onPress={() => { setPoints({}); setActive('referenceStart'); setMessage(''); setMethod('guided'); }} />
       {!!validation && <Text accessibilityRole="alert" style={styles.error}>{validation}</Text>}
       {result && <Text style={styles.body}>Hauteur : ≈ {result.height} cm · largeur : ≈ {result.width} cm · diamètre du pot : ≈ {result.pot} cm.</Text>}
-      <Text style={styles.hint}>Estimation par rapport au repère, à vérifier : la perspective et les points peuvent fausser les valeurs. La profondeur intérieure du pot reste à saisir séparément.</Text>
+      <Details label="Précision" openLabel="Masquer"><DetailText>Estimation à vérifier : la perspective peut fausser les valeurs. Hauteur : du terreau au sommet ; diamètre : ouverture du pot, hors cache-pot. La profondeur se saisit à part.</DetailText></Details>
       <Action title="Appliquer les dimensions à la fiche" disabled={disabled || running || !result || !referenceDescription.trim()} onPress={() => {
         if (!result) return;
         onApply({ ...result, method, referenceCm: length, measuredAt: new Date().toISOString() });
