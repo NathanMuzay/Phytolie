@@ -1,6 +1,7 @@
-export type Page = 'home' | 'garden' | 'tasks' | 'settings' | 'preferences' | 'privacy' | 'caretaker' | 'account' | 'register' | 'new' | 'scan' | `plant/${string}` | `edit/${string}`;
+export type Page = 'home' | 'garden' | 'plants' | 'tasks' | 'settings' | 'preferences' | 'privacy' | 'caretaker' | 'account' | 'register' | 'new' | 'scan' | `plant/${string}` | `edit/${string}`;
 export const mainPages = [
-  { id: 'garden', label: 'Mes plantes', description: 'Votre collection' },
+  { id: 'garden', label: 'Accueil', description: 'Votre jardin en un coup d’œil' },
+  { id: 'plants', label: 'Mes plantes', description: 'Fiches et prochains soins' },
   { id: 'tasks', label: 'À faire', description: 'Les soins du jour' },
   { id: 'home', label: 'Ma maison', description: 'Plan et emplacements' },
   { id: 'caretaker', label: 'Personne de confiance', description: 'Partager les soins' },
@@ -8,7 +9,7 @@ export const mainPages = [
   { id: 'preferences', label: 'Paramètres', description: 'Accessibilité et compte' },
   { id: 'privacy', label: 'Confidentialité', description: 'Données personnelles et RGPD' },
 ] as const;
-const paths: Record<string, Page> = { '/confidentialite': 'privacy', '/parametres': 'preferences', '/ma-maison': 'home', '/': 'garden', '/a-faire': 'tasks', '/mon-espace': 'settings', '/personne-de-confiance': 'caretaker', '/compte': 'account', '/inscription': 'register', '/plantes/ajouter': 'new', '/scanner': 'scan' };
+const paths: Record<string, Page> = { '/confidentialite': 'privacy', '/parametres': 'preferences', '/ma-maison': 'home', '/': 'garden', '/plantes': 'plants', '/a-faire': 'tasks', '/mon-espace': 'settings', '/personne-de-confiance': 'caretaker', '/compte': 'account', '/inscription': 'register', '/plantes/ajouter': 'new', '/scanner': 'scan' };
 export function pageFromHash(hash: string): Page {
   const path = hash.replace(/^#/, '').split('?')[0] || '/';
   if (paths[path]) return paths[path];

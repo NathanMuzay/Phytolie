@@ -38,6 +38,7 @@ import { SubstratePicker } from '../features/plants/SubstratePicker';
 import { validSubstrate, type SubstrateSelection } from '../features/plants/substrates';
 import { recordSubstrateChange, setArchived } from '../features/plants/careRecords';
 import { PlantDetailScreen } from '../features/plants/PlantDetailScreen';
+import { MyPlantsScreen } from '../features/plants/MyPlantsScreen';
 import React, { useEffect, useRef, useState } from 'react';
 import { AppState, KeyboardAvoidingView, Linking, Modal, Platform, RefreshControl, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View, type ScrollViewInstance, type TextInputInstance } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -67,9 +68,9 @@ type InvalidField = FormField | 'lastWatered' | 'depth' | 'substrate';
 
 // Pages grow out of the navigation item that opened them (header on wide screens, bottom bar on phones).
 function transitionOrigin(tab: string, bottomNav: boolean) {
-  const order = ['garden', 'tasks', 'home'];
-  const index = order.includes(tab) ? order.indexOf(tab) : 3;
-  return bottomNav ? { originX: 12 + index * 25, originY: 100 } : { originX: 30 + index * 14, originY: 0 };
+  const order = ['garden', 'plants', 'tasks', 'home'];
+  const index = order.includes(tab) ? order.indexOf(tab) : 4;
+  return bottomNav ? { originX: 10 + index * 20, originY: 100 } : { originX: 28 + index * 12, originY: 0 };
 }
 
 function PagePanel({ visible, children, onRequestClose, animationType, dialog }: React.ComponentProps<typeof Modal> & { dialog?: boolean }) {
@@ -490,7 +491,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
       });
       if (await save({ ...garden, plants })) {
         // On the plant sheet the dew ripple on its portrait answers; elsewhere the full-screen splash does.
-        if (kind === 'water' && selected !== plant.id) splashWater();
+        if (kind === 'water' && selected !== plant.id && tab !== 'plants') splashWater();
         setNotice(kind === 'water' ? `Arrosage de ${plantDisplayName(plant)} enregistré.` : kind === 'moist'
           ? 'Terreau humide noté. Prochaine vérification demain.'
           : 'Terreau sec noté. Consultez la dose et vérifiez le drainage.', 'success');
@@ -518,6 +519,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
       {!ready ? <Text style={styles.body}>Ouverture de votre jardin…</Text> : loadFailed && tab === 'garden' ? <View style={styles.task}><Text style={styles.sectionTitle}>Collection indisponible</Text><Text style={styles.body}>Vérifiez votre connexion au serveur, puis réessayez.</Text><Button title="Réessayer" onPress={() => void loadGarden()} /></View> : <>
       {tab === 'garden' && <CollectionScreen plants={withWeather(garden.plants)} disabled={disabled} onAdd={openAdd} onOpen={plant => { setSelected(plant.id); }} onTasks={() => navigate('tasks')} onScan={() => navigate('scan')} />}
       {tab === 'scan' && <ScanScreen token={account.token} home={garden.home ? { ...garden.home, latitude: garden.home.latitude ?? garden.city?.latitude } : undefined} plants={garden.plants} onPlan={() => navigate('home')} onAdd={(species, room) => { prefill.current = { species, room }; navigate('new'); }} />}
+      {tab === 'plants' && <MyPlantsScreen plants={withWeather(garden.plants)} disabled={disabled} watering={carePending?.kind === 'water' ? carePending.id : undefined} onOpen={plant => { setSelected(plant.id); }} onWater={plant => void recordCare(plant, 'water')} onAdd={() => openAdd()} />}
       {tab === 'tasks' && <TasksScreen plants={sortedPlants} disabled={disabled} pendingCare={carePending} onWatered={plant => void recordCare(plant, 'water')} onObserve={(plant, moisture) => void recordCare(plant, moisture)} onOpenPlant={plant => { setSelected(plant.id); }} onAddPlant={() => openAdd()} />}
       {tab === 'home' && <HomeScreen session={account} home={garden.home} plants={garden.plants.filter(p => !p.archivedAt)} latitude={garden.city?.latitude} disabled={disabled} onSave={(home, positions, plants) => save(gardenWithHome({ ...garden, plants: [...plants, ...garden.plants.filter(p => p.archivedAt)] }, home, positions))} />}
       {tab === 'caretaker' && <CaretakerScreen session={account} plants={garden.plants.filter(p => !p.archivedAt)} onOpenInvitation={onOpenInvitation} contact={garden.caretaker} disabled={disabled} onSave={caretaker => save({ ...garden, caretaker })} />}
@@ -526,7 +528,7 @@ function GardenApp({ page, navigate, account, onOpenInvitation, onDisconnected }
         <SplitHeading text="Mon espace" style={styles.title} />
         <View style={styles.task}><Text style={styles.sectionTitle}>Vos données personnelles</Text><Text style={styles.body}>Découvrez quelles données sont utilisées, pourquoi, à qui elles sont transmises et comment exercer vos droits.</Text><Button title="Confidentialité et données personnelles (RGPD)" secondary onPress={() => navigate('privacy')} /></View>
         <View style={styles.row}><Button title="Ma maison ↗" secondary onPress={() => navigate('home')} /><Button title="Personne de confiance ↗" secondary onPress={() => navigate('caretaker')} /></View>
-        {account && <View style={styles.task}><Text style={styles.sectionTitle}>Ma collection en ligne</Text><Text style={styles.body}>Collection sauvegardée sur le serveur, actualisée à chaque retour dans Mes plantes. Sur téléphone, tirez la liste vers le bas pour l’actualiser.</Text><Button title="Importer mes plantes locales" secondary disabled={disabled} onPress={() => void importLocalGarden()} /><Text style={styles.footnote}>Import des plantes absentes et de leurs photos. Si les plans diffèrent, replacez les plantes importées.</Text></View>}
+        {account && <View style={styles.task}><Text style={styles.sectionTitle}>Ma collection en ligne</Text><Text style={styles.body}>Collection sauvegardée sur le serveur, actualisée à chaque retour à l’accueil. Sur téléphone, tirez la liste vers le bas pour l’actualiser.</Text><Button title="Importer mes plantes locales" secondary disabled={disabled} onPress={() => void importLocalGarden()} /><Text style={styles.footnote}>Import des plantes absentes et de leurs photos. Si les plans diffèrent, replacez les plantes importées.</Text></View>}
         {account && <ReviewEditor session={account} />}
         <View style={[styles.settingsGrid, { flexDirection: twoSettingsColumns ? 'row' : 'column' }]} >
         <View style={[styles.task, twoSettingsColumns && styles.settingsPanel]}><View style={styles.section}><Text style={styles.sectionTitle}>Rappels à {garden.reminderTime ?? DEFAULT_REMINDER_TIME}</Text><Switch accessibilityLabel="Activer les rappels quotidiens" value={garden.reminders} disabled={disabled || Platform.OS === 'web'} trackColor={{ true: palette.olive }} onValueChange={async value => { try { if (value && !(await requestReminders())) { setNotice('Autorisez les notifications dans les paramètres Android.'); return; } await save({ ...garden, reminders: value }); } catch { setNotice('Impossible d’activer les notifications sur cet appareil.'); } }} /></View><Field label="Heure des rappels (HH:MM)" value={reminderTimeInput} onChange={value => { setReminderTimeInput(value); setReminderError(''); }} placeholder="09:00" /><Button title="Enregistrer l’heure" secondary disabled={disabled} onPress={() => void saveReminderTime()} />{!!reminderError && <Text accessibilityRole="alert" style={styles.error}>{reminderError}</Text>}{!!reminderStatus && <Text accessibilityLiveRegion="polite" style={styles.body}>{reminderStatus}</Text>}<Text style={styles.body}>{Platform.OS === 'web' ? 'Les notifications locales sont disponibles dans l’application Android.' : 'Rappel quotidien à l’échéance, jusqu’à confirmation. Programmation sur 30 jours renouvelée à l’ouverture. Après un changement de fuseau horaire, rouvrez l’application.'}</Text></View>

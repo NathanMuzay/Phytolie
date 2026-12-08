@@ -231,7 +231,7 @@ const baseStyles = StyleSheet.create({
   previewChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   previewChip: { fontSize: 12, color: night.text, borderWidth: 1, borderColor: 'rgba(234, 244, 239, .28)', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   section: { width: '100%', maxWidth: 1180, alignSelf: 'center', paddingHorizontal: 24, paddingVertical: 72, gap: 20 },
-  assembly: { alignItems: 'center' },
+  assembly: { alignItems: 'center', overflow: 'hidden' },
   assemblyWide: { flexDirection: 'row', justifyContent: 'space-between', gap: 48 },
   assemblyCopy: { gap: 16, alignSelf: 'stretch', justifyContent: 'center' },
   mono: { fontFamily: fonts.mono, fontSize: 12, color: palette.olive, letterSpacing: .4 },
